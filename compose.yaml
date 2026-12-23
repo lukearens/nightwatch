@@ -8,3 +8,5 @@ services:
       - "8474:8000"
     volumes:
       - ./data:/data
+      # Your astrophotography folder, read only. Change the part before the first colon.
+      - ./images:/images:ro

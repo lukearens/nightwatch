@@ -4,7 +4,7 @@ Suggests what to photograph tonight from your gear, sky, Moon, horizon and forec
 
 ## Install on a Synology NAS
 1. In File Station, create `docker/nightwatch` and extract this folder's contents there, so `compose.yaml` sits directly inside it.
-2. Create an empty `data` folder next to `compose.yaml`.
+2. Make sure `data` and `images` folders sit next to `compose.yaml`. Create them if they are missing.
 3. In Container Manager, open Project, then Create. Pick that folder and use the existing `compose.yaml`. The first build takes a few minutes.
 4. Open `http://NAS-ADDRESS:8474`.
 5. In your reverse proxy, add a host that points to `http://localhost:8474`. HTTPS is needed for offline use, "Use my location" and copying coordinates.
@@ -12,6 +12,17 @@ Suggests what to photograph tonight from your gear, sky, Moon, horizon and forec
 There is no login. Keep it on your LAN or VPN, or put access control in front of it. Everything you enter lives in `data/`, so back that folder up.
 
 To update, replace the files (keep `data/`), then in Container Manager choose the project, Action, Build.
+
+## Exposure time from your image files
+Nightwatch can read the headers of your FITS files and add up exposure time by target, filter and night. It opens the folder read only.
+
+1. In `compose.yaml`, change `./images` to your photo folder, for example `/volume1/astro:/images:ro`.
+2. In Container Manager, stop the project, then choose Action, Build.
+3. Open Log in the app. It checks for new files every 30 minutes, or when you choose Check now.
+
+- **Captured** is every raw light frame ever seen. Copies and calibrated versions count once, and subs you later delete stay counted.
+- **Applied** is what went into your finished stack. It is read from Siril FITS stacks and PixInsight XISF masters (named `master...` or `integration...`) saved in the folder, or you can enter it on the target's page. The newest stack for each filter counts.
+- The filter is only recorded if the capture software knows it. Otherwise, put the filter's name in a folder name, such as `M31/L-Ultimate/`.
 
 ## Sites
 Use the site menu at the top to switch, add or compare. Set a position by tapping the map, using your phone's location, or pasting coordinates or a full map link (short `goo.gl` links hide the position). The first site in Settings is your home base, and Compare sites shows what each site is worth tonight in hours at home. Archived sites keep their log entries.

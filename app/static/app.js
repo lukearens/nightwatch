@@ -1,6 +1,7 @@
 import { Dome } from './dome.js';
 import { targetsPage } from './targets.js';
 import { rigSheet, rigList } from './gear.js';
+import { logPage, exposure } from './library.js';
 import { siteSheet, siteList, compareHTML } from './sites.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -177,12 +178,13 @@ function renderSheet(t) {
   <div><dt>Peak height</dt><dd>${t.peak_alt}°</dd></div><div><dt>Meridian flip</dt><dd>${t.transit ? clock(t.transit) : 'none'}</dd></div><div><dt>Moon distance</dt><dd>${t.moon_sep == null ? 'n/a' : t.moon_sep + '°'}</dd></div></dl>
   <h3>Height through the night</h3><div class="chart" id="alt"></div>
   <h3>Hours to goal, high up with no Moon</h3><div class="cmp num">${refs.map(r => `<span>${esc(r[0])}</span><div><div class="bar" style="width:${Math.min(r[1], 400) / mx * 100}%"></div></div><b>${H(r[1])}</b>`).join('')}</div>
-  ${t.dual && t.need_o3 && t.need_ha && t.ha ? `<p class="note num">Tonight, Ha needs about ${H(t.need_ha)} and OIII about ${H(t.need_o3)}.</p>` : ''}<p class="note">Estimates are good to about a factor of two.</p>
+  ${t.dual && t.need_o3 && t.need_ha && t.ha ? `<p class="note num">Tonight, Ha needs ${H(t.need_ha)} and OIII ${H(t.need_o3)}.</p>` : ''}<p class="note">Estimates are good to about a factor of two.</p>
   <h3>Usable hours per night by month</h3><div class="months num" id="months"></div>
   <h3>Framing</h3><p class="note" style="margin-top:0">${P[0] * P[1] > 1 ? `Plan a ${P[0]} by ${P[1]} mosaic to cover all of it.` : `Covers ${Math.round(t.frame.fill * 100)}% of the frame in its tightest direction.`}${tall ? ' Turn the camera to portrait.' : ''}${pa}</p>
-  <h3>Log imaging time</h3><form class="grid" id="logf"><label class="field">Night of<input type="date" name="day" value="${lastNight}" required></label><label class="field">Hours<input type="number" name="hours" min="0.1" max="24" step="any" inputmode="decimal" required></label>
+  <div id="expo"></div>
+  <h3>Log a night by hand</h3><form class="grid" id="logf"><label class="field">Night of<input type="date" name="day" value="${lastNight}" required></label><label class="field">Hours<input type="number" name="hours" min="0.1" max="24" step="any" inputmode="decimal" required></label>
   <label class="field wide">Filter<select name="filter">${[...new Set([t.filter, 'No filter', d.gear.dual_name].filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join('')}</select></label><label class="field wide">Notes<input name="notes" maxlength="1000"></label><button class="btn main wide">Save to log</button></form></div>`;
-  wirePics(sheet); drawAlt(t);
+  wirePics(sheet); drawAlt(t); exposure(logCtx, $('#expo'), t);
   $$('[data-flag]', sheet).forEach(b => b.onclick = async () => { const f = t.flag === b.dataset.flag ? null : b.dataset.flag; try { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); toast(f ? ({ favorite: 'Added to your list', done: 'Marked done', hidden: 'Hidden from suggestions' })[f] : t.flag === 'favorite' ? 'Removed from your list' : 'Cleared'); await load(); refreshOpen(t.id); } catch (e) { toast(e.message); } });
   $('#copy').onclick = async () => { const s = `${hms(t.ra)}, ${dms(t.dec)}`; try { await navigator.clipboard.writeText(s); toast(`Copied ${s}`); } catch { toast(s); } };
   $('#logf').onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); try { await api('api/log', 'POST', { ...f, hours: +f.hours, target: t.id, site: d.site.name }); toast('Saved to log'); await load(); refreshOpen(t.id); } catch (x) { toast(x.message); } };
@@ -236,15 +238,8 @@ async function renderOutlook() {
   $$('[data-night]').forEach(b => b.onclick = () => openTarget(b.dataset.night));
 }
 /* Log */
-async function renderLog() {
-  const [rows] = await Promise.all([api('api/log'), S.data ? 0 : load()]); if (S.tab !== 'log') return;
-  const sum = {}; rows.forEach(r => { (sum[r.target] ??= { name: r.name, id: r.target, h: 0 }).h += r.hours; });
-  const proj = Object.values(sum).map(p => ({ ...p, t: S.data.targets.find(t => t.id === p.id) })).filter(p => p.t).sort((a, b) => b.h - a.h);
-  view.innerHTML = `<div class="page"><h1>Imaging log</h1><p>${rows.length ? `${H(rows.reduce((a, r) => a + r.hours, 0))} across ${proj.length} ${proj.length === 1 ? 'target' : 'targets'}. Goals are for ${esc(S.data.site.name)}.` : 'Nothing logged yet. Open a target and save the hours you captured. Unfinished projects then move up the nightly list.'}</p>
-  <div class="projects">${proj.map(p => { const g = p.t.ref_hours[S.data.site.id]; return `<button class="proj" data-id="${p.id}"><b>${esc(p.name)}</b><span class="num">${H(p.h)} of ${H(g)}</span><span class="meter"><i style="width:${Math.min(100, p.h / g * 100)}%"></i></span></button>`; }).join('')}</div>
-  ${rows.length ? `<table class="num"><tr><th>Night</th><th>Target</th><th>Hours</th><th>Setup</th><th></th></tr>${rows.map(r => `<tr><td>${esc(r.day)}</td><td>${esc(r.name)}${r.notes ? `<br><small style="color:var(--dim)">${esc(r.notes)}</small>` : ''}</td><td>${r.hours}</td><td>${esc(r.filter)}${r.gear ? `<br><small style="color:var(--dim)">${esc(r.gear)}</small>` : ''}</td><td><button data-del="${r.id}" style="color:var(--dim)">Delete</button></td></tr>`).join('')}</table>` : ''}</div>`;
-  $$('[data-del]').forEach(b => b.onclick = async () => { if (b.textContent === 'Delete') { b.textContent = 'Confirm'; b.style.color = 'var(--no)'; setTimeout(() => { b.textContent = 'Delete'; b.style.color = 'var(--dim)'; }, 3000); return; } try { await api(`api/log/${b.dataset.del}`, 'DELETE'); await load(); renderLog(); } catch (e) { toast(e.message); } });
-}
+const logCtx = { $, $$, esc, api, toast, hours: H, view, data: () => S.data, current: () => S.tab === 'log', async reload() { await load(); if (S.tab === 'log') { const y = view.scrollTop; await renderLog(); view.scrollTop = y; } }, changed() { if (S.tab === 'log') renderLog(); } };
+async function renderLog() { if (!S.data) await load(); await logPage(logCtx); }
 /* Sites */
 const siteCtx = {
   $, $$, esc, api, toast, sheet, showSheet, closeSheet, hours: H,

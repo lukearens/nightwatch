@@ -11,12 +11,13 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from . import engine, weather
+from . import engine, library, weather
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("nightwatch")
 DATA = Path(os.environ.get("DATA_DIR", "data"))
+IMAGES = Path(os.environ.get("IMAGES_DIR", "/images"))
 STATIC = Path(__file__).parent / "static"
 IMG_GATE = asyncio.Semaphore(3)
 
@@ -37,6 +38,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, target TEXT NOT NULL, day TEXT NOT NULL,
             filter TEXT NOT NULL, hours REAL NOT NULL, site TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS flags(target TEXT PRIMARY KEY, flag TEXT NOT NULL);""")
+        c.executescript(library.SCHEMA)
         if "gear" not in [r["name"] for r in c.execute("PRAGMA table_info(log)")]:
             c.execute("ALTER TABLE log ADD COLUMN gear TEXT NOT NULL DEFAULT ''")
     c.close()
@@ -63,6 +65,7 @@ async def refresher():
     while True:
         try:
             s = load_settings()
+            app.state.scan = asyncio.create_task(scan_images())
             for site in engine.live_sites(s):
                 await weather.get(site, DATA, app.state.http)
         except Exception: log.exception("background refresh failed")
@@ -160,8 +163,23 @@ def pick_site(s, site_id):
     if not found and site_id: raise HTTPException(404, "Unknown site")
     return found or live[0]
 
+def library_totals():
+    s = load_settings()
+    return library.summary(query("SELECT object, taken, exp, filter, ra, dec FROM frames"), query("SELECT * FROM stacks"),
+                           {r["object"]: r["target"] for r in query("SELECT * FROM aliases")},
+                           {r["target"]: r["hours"] for r in query("SELECT * FROM applied")}, pick_site(s, None)["tz"])
+
+async def scan_images():
+    names = [g["dual_name"] for g in load_settings()["gears"] if g["dual_name"]]
+    await asyncio.to_thread(library.scan, IMAGES, db, names)
+
 def history():
-    logged = {r["target"]: r["h"] for r in query("SELECT target, SUM(hours) h FROM log GROUP BY target")}
+    """Hours captured per target. Scanned subs replace hand entries for the same target and night."""
+    lib, _ = library_totals()
+    logged = {k: v["captured"] for k, v in lib.items() if v["captured"]}
+    nights = {(k, n["day"]) for k, v in lib.items() for n in v["nights"]}
+    for r in query("SELECT target, day, SUM(hours) h FROM log GROUP BY target, day"):
+        if (r["target"], r["day"]) not in nights: logged[r["target"]] = logged.get(r["target"], 0) + r["h"]
     return logged, {r["target"]: r["flag"] for r in query("SELECT * FROM flags")}
 
 @app.get("/api/tonight")
@@ -352,6 +370,41 @@ async def image(tid: str, view: Literal["thumb", "frame"] = "thumb"):
                 tmp = path.with_suffix(f".{time.monotonic_ns()}.tmp")
                 tmp.write_bytes(r.content); tmp.replace(path)
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
+
+@app.get("/api/library")
+def get_library():
+    lib, lost = library_totals()
+    for k, v in lib.items():
+        t = engine.TARGETS[engine.BY_ID[k]]; v["name"], v["ref"] = t["name"], t["ref"]
+    return {"status": {**library.state, "mounted": library.mounted(IMAGES)}, "unmatched": lost,
+            "targets": sorted(lib.values(), key=lambda v: v["nights"][0]["day"] if v["nights"] else "", reverse=True)}
+
+@app.post("/api/library/scan")
+async def start_scan():
+    if not library.mounted(IMAGES): raise HTTPException(409, "No image folder is connected")
+    if not library.state["scanning"]: app.state.scan = asyncio.create_task(scan_images())
+    return {"ok": True}
+
+class Alias(BaseModel):
+    object: str = Field(max_length=200)
+    target: Optional[str]
+
+@app.put("/api/library/alias")
+def set_alias(a: Alias):
+    if a.target is None: query("DELETE FROM aliases WHERE object=?", a.object)
+    elif a.target != "ignore" and a.target not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    else: query("INSERT INTO aliases VALUES(?,?) ON CONFLICT(object) DO UPDATE SET target=excluded.target", a.object, a.target)
+    return {"ok": True}
+
+class Applied(BaseModel):
+    hours: Optional[float] = Field(ge=0, le=5000)
+
+@app.put("/api/library/applied/{tid}")
+def set_applied(tid: str, body: Applied):
+    if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    if body.hours is None: query("DELETE FROM applied WHERE target=?", tid)
+    else: query("INSERT INTO applied VALUES(?,?) ON CONFLICT(target) DO UPDATE SET hours=excluded.hours", tid, body.hours)
+    return {"ok": True}
 
 @app.get("/api/health")
 def health(): return {"ok": True}

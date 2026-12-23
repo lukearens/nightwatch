@@ -1,5 +1,6 @@
 import copy, json, os, tempfile
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
+os.environ["IMAGES_DIR"] = tempfile.mkdtemp()
 from datetime import date, datetime, timezone
 import httpx, numpy as np, pytest
 from fastapi.testclient import TestClient
@@ -191,6 +192,64 @@ def test_gear_library():
     for c in lib["cameras"]: main.Gear(id="x", name="x", aperture=80, focal=400, sub_broadband=60, sub_dual=60, **{k: v for k, v in c.items() if k not in ("name", "group")})
     for s in lib["scopes"]: assert 1.3 < s["focal"] / s["aperture"] < 16, s["name"]
     for k in lib: assert len({x["name"] for x in lib[k]}) == len(lib[k])
+
+def fits(path, **h):
+    cards = ["SIMPLE  =                    T"] + [f"{k.replace('_', '-'):8}= " + (f"'{v}'" if isinstance(v, str) else f"{v:>20}") for k, v in h.items()] + ["END"]
+    body = "".join(c.ljust(80) for c in cards).encode(); path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body.ljust(-(-len(body) // 2880) * 2880) + b"\0" * 2880); os.utime(path, (1.79e9, 1.79e9))
+
+@pytest.fixture
+def images(tmp_path, monkeypatch, client):
+    monkeypatch.setattr(main, "IMAGES", tmp_path)
+    for t in ("files", "frames", "stacks", "aliases", "applied", "log"): main.query(f"DELETE FROM {t}")
+    yield tmp_path
+    for t in ("files", "frames", "stacks", "aliases", "applied", "log"): main.query(f"DELETE FROM {t}")
+
+def rescan(client):
+    main.library.scan(main.IMAGES, main.db, ["L-Ultimate"])
+    r = client.get("/api/library").json(); assert not r["status"]["error"]
+    return {t["id"]: t for t in r["targets"]}, r["unmatched"]
+
+def test_captured_time(client, images):
+    sub = lambda n, t, **k: fits(images / n, **{"EXPTIME": 300.0, "IMAGETYP": "Light Frame", "OBJECT": "M 31", "DATE_OBS": t, **k})
+    sub("Autorun/Light/M 31/a1.fit", "2026-10-10T02:00:00.5"); sub("Autorun/Light/M 31/a2.fit", "2026-10-10T06:05:00.5")
+    sub("work/copy_of_a1.fit", "2026-10-10T02:00:00.5")                                   # a copy counts once
+    sub("@eaDir/a9.fit", "2026-10-10T09:00:00"); sub("Dark/d.fit", "2026-10-10T10:00:00", IMAGETYP="Dark Frame")
+    sub("L-Ultimate/h.fit", "2026-10-11T04:00:00", OBJECT="FOV", RA=38.2, DEC=61.4)       # placed by coordinates
+    sub("x/z.fit", "2026-10-11T05:00:00", OBJECT="Comet X")
+    (images / "bad.fit").write_bytes(b"junk"); os.utime(images / "bad.fit", (1.79e9, 1.79e9))
+    lib, lost = rescan(client)
+    assert lib["m31"]["subs"] == 2 and lib["m31"]["captured"] == pytest.approx(.17)
+    assert [n["day"] for n in lib["m31"]["nights"]] == ["2026-10-09"]                     # UTC times, one local night
+    assert lib["ic1805"]["filters"][0]["name"] == "L-Ultimate"
+    assert [x["object"] for x in lost] == ["Comet X"]
+    client.put("/api/library/alias", json={"object": "Comet X", "target": "ignore"}, headers=W)
+    assert rescan(client)[1] == []
+    e1 = {"target": "m31", "filter": "No filter", "hours": 5, "site": "x"}
+    client.post("/api/log", json={**e1, "day": "2026-10-09"}, headers=W); client.post("/api/log", json={**e1, "day": "2026-09-01", "hours": 2}, headers=W)
+    assert by(client.get("/api/tonight").json()["targets"])["m31"]["logged"] == pytest.approx(2.2, abs=.05)
+    (images / "Autorun/Light/M 31/a2.fit").unlink()
+    assert rescan(client)[0]["m31"]["subs"] == 2                                          # culled subs were still captured
+
+def test_applied_time(client, images):
+    fits(images / "M31/r1.fit", EXPTIME=300.0, IMAGETYP="Light", OBJECT="M31", DATE_OBS="2026-10-10T02:00:00")
+    fits(images / "M31/result_7200s.fit", EXPTIME=300.0, STACKCNT=24, LIVETIME=7200.0, OBJECT="M31", IMAGETYP="Light")
+    fits(images / "M31/Stacked24_M31_300.0s_x.fit", EXPTIME=300.0, STACKCNT=99, OBJECT="M31")   # ASIAIR live stack
+    lib, _ = rescan(client); assert (lib["m31"]["applied"], lib["m31"]["source"], lib["m31"]["subs"]) == (2.0, "stack", 1)
+    xml = ('<?xml version="1.0"?><xisf xmlns="http://www.pixinsight.com/xisf"><Image><FITSKeyword name="EXPTIME" value="180." comment=""/>'
+           '<FITSKeyword name="OBJECT" value="\'M 42\'" comment=""/><FITSKeyword name="HISTORY" value="" comment="ImageIntegration.numberOfImages: 40"/></Image></xisf>').encode()
+    p = images / "pi/masterLight_BIN-1_FILTER-NoFilter.xisf"; p.parent.mkdir(); p.write_bytes(b"XISF0100" + len(xml).to_bytes(4, "little") + b"\0" * 4 + xml); os.utime(p, (1.79e9, 1.79e9))
+    lib, _ = rescan(client); assert lib["m42"]["applied"] == 2.0
+    client.put("/api/library/applied/m31", json={"hours": 1.5}, headers=W)
+    assert rescan(client)[0]["m31"]["applied"] == 1.5
+    client.put("/api/library/applied/m31", json={"hours": None}, headers=W); (images / "M31/result_7200s.fit").unlink()
+    assert rescan(client)[0]["m31"]["applied"] is None
+
+def test_names():
+    m = lambda o, ra=None, dec=None: main.library.match(o, ra, dec, {})
+    for o, t in (("M 31", "m31"), ("Messier 31", "m31"), ("NGC7000", "ngc7000"), ("Sh 2-129", "sh2-129"), ("SH2-101", "sh2-101"), ("heart nebula", "ic1805"), ("Andromeda Galaxy", "m31"), ("M 31 Panel 2", "m31")):
+        assert m(o) == t, o
+    assert m("B33", 85.25, -2.46) == "ic434" and m("Unknown") is None and m("Nowhere", 200, -60) is None
 
 def test_images_are_cached(client):
     for _ in range(2): assert client.get("/api/img/m42?view=frame").content.startswith(b"\xff\xd8")
