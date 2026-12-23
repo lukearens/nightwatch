@@ -389,3 +389,13 @@ def speed_gain(results, base):
     pairs = [(r["dual"], r["speed"] / ref[r["id"]]) for r in results if r["hours"] >= 1 and ref.get(r["id"])]
     med = lambda v: round(float(np.median(v[:12])), 2) if v else None
     return {"all": med([g for _, g in pairs]), "dual": med([g for d, g in pairs if d]), "broad": med([g for d, g in pairs if not d])}
+
+def seasons(site, year):
+    """Usable dark hours per night for every target in each month, ignoring the Moon."""
+    dual = np.array([is_dual(t) for t in TARGETS])[:, None]
+    cols = []
+    for ng in _year(site["lat"], site["lon"], site["elev"], site["tz"], year):
+        dark = np.where(dual, dark_mask(ng, True)[None, :], dark_mask(ng, False)[None, :])
+        cols.append(((ng["alt"] >= horizon_alt(site, ng["az"])) & dark).sum(axis=1) * ng["step_h"])
+    grid = np.stack(cols, axis=1)
+    return {t["id"]: [round(float(v), 1) for v in grid[i]] for i, t in enumerate(TARGETS)}

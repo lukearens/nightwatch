@@ -1,11 +1,12 @@
 import { Dome } from './dome.js';
+import { targetsPage } from './targets.js';
 import { siteSheet, siteList, compareHTML } from './sites.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const view = $('#view'), sheet = $('#sheet'), app = $('#app');
 const store = { get(k) { try { return localStorage.getItem(k) } catch { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} } };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const S = { data: null, site: store.get('site'), filter: 'any', kind: '', q: '', gems: false, shown: 14, dome: null, tab: '' };
+const S = { data: null, site: store.get('site'), filter: 'any', kind: '', q: '', gems: false, mine: false, shown: 14, dome: null, tab: '' };
 
 async function api(path, method = 'GET', body) {
   const r = await fetch(path, { method, headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-nightwatch': '1' }, body: body ? JSON.stringify(body) : undefined });
@@ -68,7 +69,7 @@ function matches() {
   const q = S.q.trim().toLowerCase().replace(/\s+/g, '');
   return S.data.targets.filter(t => (q || (t.score > 0 && t.hours > 0 && t.flag !== 'hidden')) && (S.filter === 'any' || (S.filter === 'dual') === t.dual)
     && (!S.kind || (S.kind === 'cluster' ? /cluster|globular/.test(t.kind) : S.kind === 'nebula' ? /emission|snr|planetary/.test(t.kind) : S.kind === 'dust' ? /reflection|dark/.test(t.kind) : t.kind === S.kind))
-    && (!S.gems || !t.show) && (!q || (t.ref + t.name + t.kind).toLowerCase().replace(/\s+/g, '').includes(q)));
+    && (!S.gems || !t.show) && (!S.mine || t.flag === 'favorite') && (!q || (t.ref + t.name + t.kind).toLowerCase().replace(/\s+/g, '').includes(q)));
 }
 const rowHTML = (t, i) => `<button class="row in" style="--i:${Math.min(i, 14)}" data-id="${t.id}"><div class="pic">${pic(t, 'thumb', 60, 60)}</div>
  <div><h3>${esc(t.name)}</h3><div class="meta num">${band(t)}<span>${needs(t)}${t.ref && t.ref !== t.name ? ', ' + esc(t.ref) : ''}</span></div><div class="why">${esc(t.why.join(', ') || kindName(t.kind))}</div></div>
@@ -77,7 +78,7 @@ function renderList() {
   const all = matches(), box = $('#list'), plain = !S.q && all.length;
   const hero = plain ? all[0] : null, rest = hero ? all.slice(1) : all;
   $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap"><h2>${esc(hero.name)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p></div></button>` : '';
-  box.innerHTML = rest.slice(0, S.shown).map(rowHTML).join('') || (hero ? '' : `<p class="empty">Nothing matches. Clear the search or pick a different filter.</p>`);
+  box.innerHTML = rest.slice(0, S.shown).map(rowHTML).join('') || (hero ? '' : `<p class="empty">${S.mine && !S.data.targets.some(t => t.flag === 'favorite') ? 'Your list is empty. Add targets from the Targets page.' : 'Nothing matches. Clear the search or pick a different filter.'}</p>`);
   $('#more').hidden = rest.length <= S.shown;
   $('#more').textContent = `Show ${Math.min(20, rest.length - S.shown)} more of ${rest.length - S.shown}`;
   wirePics($('.rest'));
@@ -126,7 +127,7 @@ function renderTonight() {
    <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>Clear</dt><dd>${d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl></div>
    <div class="rest"><div id="hero"></div><div class="filters"><div class="seg" id="ff" role="group" aria-label="Filter in use">${[['any', 'Any'], ['dual', d.gear.dual_name], ['none', 'No filter']].map(([v, l]) => `<button data-v="${v}" aria-pressed="${S.filter === v}">${esc(l)}</button>`).join('')}</div>
    <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-   <button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
+   <button class="btn ${S.mine ? 'on' : ''}" id="mine" aria-pressed="${S.mine}">My list</button><button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
    <div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
   S.dome = new Dome($('.dome canvas'), d, id => openTarget(id), calm);
   renderList();
@@ -134,6 +135,7 @@ function renderTonight() {
   $('.play').onclick = () => play(!playing);
   $('#ff').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; S.filter = b.dataset.v; $$('#ff button').forEach(x => x.setAttribute('aria-pressed', x === b)); S.shown = 14; renderList(); };
   $('#kind').onchange = ev => { S.kind = ev.target.value; renderList(); };
+  $('#mine').onclick = ev => { S.mine = !S.mine; ev.currentTarget.classList.toggle('on', S.mine); ev.currentTarget.setAttribute('aria-pressed', S.mine); renderList(); };
   $('#gems').onclick = ev => { S.gems = !S.gems; ev.currentTarget.classList.toggle('on', S.gems); ev.currentTarget.setAttribute('aria-pressed', S.gems); renderList(); };
   let qt; $('#q').oninput = ev => { S.q = ev.target.value; clearTimeout(qt); qt = setTimeout(renderList, 140); };
   $('#more').onclick = () => { S.shown += 20; renderList(); };
@@ -168,7 +170,7 @@ function renderSheet(t) {
   sheet.innerHTML = `<div class="grab"></div><button class="close" aria-label="Close"><svg viewBox="0 0 18 18"><path d="M3 3l12 12M15 3L3 15"/></svg></button>
   <div class="frame" style="--ar:${(W / Hh).toFixed(3)}">${pic(t, 'frame', 150, Math.round(150 * Hh / W))}<svg class="outline" viewBox="0 0 ${W} ${Hh}" aria-hidden="true"><ellipse cx="${W / 2}" cy="${Hh / 2}" rx="${t.w / 2}" ry="${t.h / 2}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/></svg><span class="tag num">Your frame: ${(W / 60).toFixed(1)}° x ${(Hh / 60).toFixed(1)}°</span></div>
   <div class="body"><h2 id="sheet-title">${esc(t.name)}</h2><p class="sub num">${t.ref && t.ref !== t.name ? esc(t.ref) + ', ' : ''}${kindName(t.kind)}, ${t.w}′ x ${t.h}′${t.mag ? `, mag ${t.mag}` : ''}</p>
-  <div class="acts">${[['favorite', 'Favorite'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div>
+  <div class="acts">${[['favorite', t.flag === 'favorite' ? 'On my list' : 'Add to my list'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div>
   ${t.note ? `<p class="note">${esc(t.note)}.</p>` : ''}${t.why.length ? `<p class="note">Tonight: ${esc(t.why.join(', '))}.</p>` : ''}
   <dl class="facts num"><div><dt>Shoot with</dt><dd>${esc(t.filter)}</dd></div><div><dt>Up tonight${t.clear_hours != null ? ', clear' : ''}</dt><dd>${H(t.hours)}${t.clear_hours != null ? ', ' + H(t.clear_hours) : ''}</dd></div><div><dt>Hours to goal</dt><dd>${H(t.need)}</dd></div>
   <div><dt>Peak height</dt><dd>${t.peak_alt}°</dd></div><div><dt>Meridian flip</dt><dd>${t.transit ? clock(t.transit) : 'none'}</dd></div><div><dt>Moon distance</dt><dd>${t.moon_sep == null ? 'n/a' : t.moon_sep + '°'}</dd></div></dl>
@@ -180,12 +182,12 @@ function renderSheet(t) {
   <h3>Log imaging time</h3><form class="grid" id="logf"><label class="field">Night of<input type="date" name="day" value="${lastNight}" required></label><label class="field">Hours<input type="number" name="hours" min="0.1" max="24" step="any" inputmode="decimal" required></label>
   <label class="field wide">Filter<select name="filter"><option>${esc(t.filter)}</option><option>${t.dual ? 'No filter' : esc(d.gear.dual_name)}</option></select></label><label class="field wide">Notes<input name="notes" maxlength="1000"></label><button class="btn main wide">Save to log</button></form></div>`;
   wirePics(sheet); drawAlt(t);
-  $$('[data-flag]', sheet).forEach(b => b.onclick = async () => { const f = t.flag === b.dataset.flag ? null : b.dataset.flag; try { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); toast(f ? ({ favorite: 'Added to favorites', done: 'Marked done', hidden: 'Hidden from suggestions' })[f] : 'Cleared'); await load(); refreshOpen(t.id); } catch (e) { toast(e.message); } });
+  $$('[data-flag]', sheet).forEach(b => b.onclick = async () => { const f = t.flag === b.dataset.flag ? null : b.dataset.flag; try { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); toast(f ? ({ favorite: 'Added to your list', done: 'Marked done', hidden: 'Hidden from suggestions' })[f] : t.flag === 'favorite' ? 'Removed from your list' : 'Cleared'); await load(); refreshOpen(t.id); } catch (e) { toast(e.message); } });
   $('#copy').onclick = async () => { const s = `${hms(t.ra)}, ${dms(t.dec)}`; try { await navigator.clipboard.writeText(s); toast(`Copied ${s}`); } catch { toast(s); } };
   $('#logf').onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); try { await api('api/log', 'POST', { ...f, hours: +f.hours, target: t.id, site: d.site.name }); toast('Saved to log'); await load(); refreshOpen(t.id); } catch (x) { toast(x.message); } };
   api(`api/target/${t.id}/months?site=${d.site.id}`).then(r => { const el = $('#months'); if (!el || openId !== t.id) return; const m = Math.max(...r.months, 1), n = +d.day.slice(5, 7) - 1; el.innerHTML = r.months.map((v, i) => `<div class="${i === n ? 'now' : ''}" title="${v} h"><div class="m"><i style="height:${v / m * 100}%"></i></div>${'JFMAMJJASOND'[i]}<br>${Math.round(v)}</div>`).join(''); }).catch(() => {});
 }
-function refreshOpen(id) { if (S.tab === 'tonight') { renderTonight(); } if (openId === id) { const y = sheet.scrollTop; renderSheet(S.data.targets.find(x => x.id === id)); $('.close', sheet).onclick = () => closeSheet(); dragClose(); sheet.scrollTop = y; S.dome?.select(id); } }
+function refreshOpen(id) { if (S.tab === 'tonight') renderTonight(); else if (S.tab === 'targets') renderTargets(); else if (S.tab === 'log') renderLog(); if (openId === id) { const y = sheet.scrollTop; renderSheet(S.data.targets.find(x => x.id === id)); $('.close', sheet).onclick = () => closeSheet(); dragClose(); sheet.scrollTop = y; S.dome?.select(id); } }
 function dragClose() {
   const g = $('.grab', sheet); let y0 = null, dy = 0;
   g.onpointerdown = e => { y0 = e.clientY; g.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; };
@@ -216,6 +218,13 @@ addEventListener('keydown', e => {
   if (e.key === 'Tab') { const f = $$('button,input,select,summary,[tabindex="0"]', sheet).filter(x => x.offsetParent !== null || x.tagName === 'svg'), i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f.at(e.shiftKey ? -1 : 0).focus(); } }
 });
 
+/* Targets */
+let seasonCache = {};
+async function renderTargets() {
+  const id = S.site, seasons = seasonCache[id] ??= await api(`api/seasons?site=${encodeURIComponent(id)}`); if (S.tab !== 'targets') return;
+  targetsPage({ $, $$, esc, hours: H, band, pic, wirePics, kindName, view, store, toast, data: S.data, seasons,
+    async flag(t, f) { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); t.flag = f; S.stale = true; } });
+}
 /* Outlook */
 async function renderOutlook() {
   const d = await api(`api/outlook${S.site ? `?site=${encodeURIComponent(S.site)}` : ''}`); if (S.tab !== 'outlook') return;
@@ -240,7 +249,7 @@ const siteCtx = {
   $, $$, esc, api, toast, sheet, showSheet, closeSheet, hours: H,
   async saved(message, siteId) {
     if (siteId) S.site = siteId;
-    closeSheet(true); compareCache = {}; await load(); store.set('site', S.site); toast(message);
+    closeSheet(true); compareCache = {}; seasonCache = {}; await load(); store.set('site', S.site); toast(message);
     await swap(VIEWS[S.tab]);
   }
 };
@@ -288,7 +297,7 @@ $('#site-menu').onclick = async e => { if (e.target.closest('[data-new]')) retur
 document.addEventListener('pointerdown', e => { if (!e.target.closest('.site-pick')) closeMenu(); });
 addEventListener('keydown', e => { const m = $('#site-menu'); if (m.hidden) return; if (e.key === 'Escape') closeMenu(true); const l = $$('button,a', m), i = l.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); l.at((i + d + l.length) % l.length).focus(); } });
 async function useSite(id) { if (id === S.site) return true; const old = S.site; S.site = id; $('#site-now').textContent = shortName(S.data.sites.find(x => x.id === id)?.name || ''); try { await load(); store.set('site', S.site); return true; } catch (x) { S.site = old; renderSites(); toast(x.message); return false; } }
-const VIEWS = { tonight: renderTonight, outlook: renderOutlook, log: renderLog, settings: renderSettings, compare: renderCompare };
+const VIEWS = { tonight: renderTonight, outlook: renderOutlook, log: renderLog, settings: renderSettings, targets: renderTargets, compare: renderCompare };
 const spinner = '<div class="loading"><div><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" class="b-ring"/><circle cx="16" cy="3" r="2" class="b-dot"/></svg>Working out tonight</div></div>';
 async function swap(fn) { view.style.transition = 'none'; await fn(); if (!calm) view.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,.9,.28,1)' }); }
 async function route() {
@@ -296,7 +305,7 @@ async function route() {
   if (tab !== 'tonight') { S.dome?.destroy(); S.dome = null; }
   $$('.tabs a').forEach(a => { const on = a.hash === '#' + tab; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   if (!S.data) view.innerHTML = spinner; view.scrollTop = 0;
-  try { if (!S.data) await load(); if (S.tab === tab) await swap(VIEWS[tab]); }
+  try { if (!S.data || (S.stale && tab === 'tonight')) { await load(); S.stale = false; } if (S.tab === tab) await swap(VIEWS[tab]); }
   catch (e) { view.innerHTML = `<div class="page"><h1>Could not load</h1><p>${esc(e.message)}. Check that the NAS is reachable.</p><button class="btn main" id="retry">Try again</button></div>`; $('#retry').onclick = () => { S.tab = ''; route(); }; }
 }
 addEventListener('hashchange', route);

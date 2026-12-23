@@ -181,6 +181,11 @@ async def target_months(tid: str, site: Optional[str] = None):
     year = datetime.now(timezone.utc).year
     return {"months": await asyncio.to_thread(engine.months, st, engine.BY_ID[tid], year)}
 
+@app.get("/api/seasons")
+async def all_seasons(site: Optional[str] = None):
+    st = pick_site(load_settings(), site)
+    return await asyncio.to_thread(engine.seasons, st, datetime.now(timezone.utc).year)
+
 @app.get("/api/outlook")
 async def outlook(site: Optional[str] = None):
     s = load_settings()

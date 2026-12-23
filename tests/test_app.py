@@ -142,6 +142,13 @@ def test_locate(client):
     finally: del METEO["timezone"], METEO["elevation"]
     assert client.get("/api/locate?lat=95&lon=0").status_code == 422
 
+def test_seasons(client):
+    r = client.get("/api/seasons?site=home").json()
+    assert len(r) == len(e.TARGETS)
+    for t in ("m42", "m31", "ngc7000"):      # must agree with the single target view
+        assert r[t] == client.get(f"/api/target/{t}/months?site=home").json()["months"]
+    assert max(range(12), key=lambda i: r["m42"][i]) in (0, 11) and r["m42"][6] == 0
+
 def test_images_are_cached(client):
     for _ in range(2): assert client.get("/api/img/m42?view=frame").content.startswith(b"\xff\xd8")
     assert client.calls.count("alasky.cds.unistra.fr") == 1

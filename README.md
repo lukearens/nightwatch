@@ -18,6 +18,9 @@ Use the site menu at the top to switch, add or compare. Set a position by tappin
 
 The map loads tiles from OpenStreetMap in your browser while the site form is open. Elevation and time zone come from Open-Meteo.
 
+## Targets
+The Targets page lists the whole catalog and your own list. Tap the plus on any target to add it. Your list is grouped by what is well placed now and what is coming up at the current site, and the My list button on Tonight ranks only those targets.
+
 ## How the numbers work
 For every 10 minutes of the night, the app estimates signal and sky background for each target, including moonlight, height and light pollution. "Hours to goal" is the time to reach a signal to noise ratio of 20 in 4x4 pixel blocks. Emission line strengths and dust brightness in `tools/curated.txt` are hand estimates, so treat hours as good to about a factor of two. Tune `SNR_GOAL` in `app/engine.py` if your results differ.
 
