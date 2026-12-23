@@ -18,6 +18,9 @@ Use the site menu at the top to switch, add or compare. Set a position by tappin
 
 The map loads tiles from OpenStreetMap in your browser while the site form is open. Elevation and time zone come from Open-Meteo.
 
+## Gear
+Under Settings, Gear, save a rig for each scope, camera and filter combination and choose the one in use. You can also switch in the menu at the top. Library numbers in `app/static/gear.json` are typical published values, so check them under Exact numbers. Mono estimates assume time split between filters.
+
 ## Targets
 The Targets page lists the whole catalog and your own list. Tap the plus on any target to add it. Your list is grouped by what is well placed now and what is coming up at the current site, and the My list button on Tonight ranks only those targets.
 

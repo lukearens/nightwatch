@@ -1,5 +1,6 @@
 import { Dome } from './dome.js';
 import { targetsPage } from './targets.js';
+import { rigSheet, rigList } from './gear.js';
 import { siteSheet, siteList, compareHTML } from './sites.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -40,7 +41,7 @@ function stand(t, W, Hh) {
   const a = r() * 180, q = t.kind === 'galaxy' ? Math.max(.25, t.h / t.w) : .75, m = Hh * .42;
   return `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="${id}"><stop offset="0" stop-color="${c[0]}" stop-opacity=".85"/><stop offset=".45" stop-color="${c[1]}" stop-opacity=".3"/><stop offset="1" stop-color="${c[1]}" stop-opacity="0"/></radialGradient></defs><rect width="${W}" height="${Hh}" fill="#080c14"/><ellipse cx="${cx}" cy="${cy}" rx="${m * 1.25}" ry="${m * 1.25 * q}" fill="url(#${id})" transform="rotate(${a} ${cx} ${cy})"/><ellipse cx="${cx + m * .2}" cy="${cy - m * .1}" rx="${m * .8}" ry="${m * .4}" fill="url(#${id})" opacity=".6" transform="rotate(${a + 50} ${cx} ${cy})"/>${s}</svg>`;
 }
-const pic = (t, v, W, Hh) => `<div class="ph">${stand(t, W, Hh)}</div><img alt="" loading="lazy" decoding="async" src="api/img/${t.id}?view=${v}">`;
+const pic = (t, v, W, Hh) => `<div class="ph">${stand(t, W, Hh)}</div><img alt="" loading="lazy" decoding="async" src="api/img/${t.id}?view=${v}${v === 'frame' ? `&f=${S.data.optics.fov_w.toFixed(1)}x${S.data.optics.fov_h.toFixed(1)}` : ''}">`;
 function wirePics(root) { $$('.pic img, .frame img', root).forEach(i => { const ok = () => i.naturalWidth && i.classList.add('in'); i.complete ? ok() : i.addEventListener('load', ok); i.addEventListener('error', () => i.remove()); }); }
 
 /* Tonight */
@@ -125,7 +126,7 @@ function renderTonight() {
    <div class="clock"><button class="play" aria-label="Play the night">${PLAY}</button><time class="num"></time><div class="cond num"></div></div><div class="timeline">${timeline(d)}</div></section>
    <section class="side"><div class="verdict"><h1><i class="state ${d.verdict.status}"></i>${esc(d.verdict.title)}</h1><p>${esc(verdictText(d))}</p>
    <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>Clear</dt><dd>${d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl></div>
-   <div class="rest"><div id="hero"></div><div class="filters"><div class="seg" id="ff" role="group" aria-label="Filter in use">${[['any', 'Any'], ['dual', d.gear.dual_name], ['none', 'No filter']].map(([v, l]) => `<button data-v="${v}" aria-pressed="${S.filter === v}">${esc(l)}</button>`).join('')}</div>
+   <div class="rest"><div id="hero"></div><div class="filters"><div class="seg" id="ff" role="group" aria-label="Filter">${[['any', 'Any'], ...(d.gear.dual_bw ? [['dual', d.gear.dual_name], ['none', 'No filter']] : [['dual', 'Emission'], ['none', 'Broadband']])].map(([v, l]) => `<button data-v="${v}" aria-pressed="${S.filter === v}">${esc(l)}</button>`).join('')}</div>
    <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
    <button class="btn ${S.mine ? 'on' : ''}" id="mine" aria-pressed="${S.mine}">My list</button><button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
    <div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
@@ -180,7 +181,7 @@ function renderSheet(t) {
   <h3>Usable hours per night by month</h3><div class="months num" id="months"></div>
   <h3>Framing</h3><p class="note" style="margin-top:0">${P[0] * P[1] > 1 ? `Plan a ${P[0]} by ${P[1]} mosaic to cover all of it.` : `Covers ${Math.round(t.frame.fill * 100)}% of the frame in its tightest direction.`}${tall ? ' Turn the camera to portrait.' : ''}${pa}</p>
   <h3>Log imaging time</h3><form class="grid" id="logf"><label class="field">Night of<input type="date" name="day" value="${lastNight}" required></label><label class="field">Hours<input type="number" name="hours" min="0.1" max="24" step="any" inputmode="decimal" required></label>
-  <label class="field wide">Filter<select name="filter"><option>${esc(t.filter)}</option><option>${t.dual ? 'No filter' : esc(d.gear.dual_name)}</option></select></label><label class="field wide">Notes<input name="notes" maxlength="1000"></label><button class="btn main wide">Save to log</button></form></div>`;
+  <label class="field wide">Filter<select name="filter">${[...new Set([t.filter, 'No filter', d.gear.dual_name].filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join('')}</select></label><label class="field wide">Notes<input name="notes" maxlength="1000"></label><button class="btn main wide">Save to log</button></form></div>`;
   wirePics(sheet); drawAlt(t);
   $$('[data-flag]', sheet).forEach(b => b.onclick = async () => { const f = t.flag === b.dataset.flag ? null : b.dataset.flag; try { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); toast(f ? ({ favorite: 'Added to your list', done: 'Marked done', hidden: 'Hidden from suggestions' })[f] : t.flag === 'favorite' ? 'Removed from your list' : 'Cleared'); await load(); refreshOpen(t.id); } catch (e) { toast(e.message); } });
   $('#copy').onclick = async () => { const s = `${hms(t.ra)}, ${dms(t.dec)}`; try { await navigator.clipboard.writeText(s); toast(`Copied ${s}`); } catch { toast(s); } };
@@ -231,7 +232,7 @@ async function renderOutlook() {
   const pickB = (t, l, dual) => t ? `<button data-night="${t.id}">${band({ dual })}<b>${esc(t.name)}</b><span>${esc(l)}, score ${Math.round(t.score)}</span></button>` : '<span></span>';
   view.innerHTML = `<div class="page"><h1>Next ten nights</h1><p>${esc(d.site.name)}. Scores assume clear sky, so you can weigh the forecast yourself.</p>${d.nights.map((n, i) => {
     const v = n.verdict, dt = new Date(n.day + 'T12:00:00Z'), f = o => dt.toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
-    return `<div class="night"><div class="d"><b>${i ? f({ weekday: 'long' }) : 'Tonight'}</b>${f({ month: 'short', day: 'numeric' })}</div>${moonSVG(n.events.illum, n.events.waxing)}<div class="x"><b><i class="state ${v.status}"></i>${v.cloud == null ? 'No forecast yet' : `${v.cloud}% cloud`}</b>${n.events.dark_hours} h dark, ${n.events.moonless_hours} h without Moon</div>${pickB(n.top.dual, d.gear.dual_name, true)}${pickB(n.top.broad, 'No filter', false)}</div>`; }).join('')}</div>`;
+    return `<div class="night"><div class="d"><b>${i ? f({ weekday: 'long' }) : 'Tonight'}</b>${f({ month: 'short', day: 'numeric' })}</div>${moonSVG(n.events.illum, n.events.waxing)}<div class="x"><b><i class="state ${v.status}"></i>${v.cloud == null ? 'No forecast yet' : `${v.cloud}% cloud`}</b>${n.events.dark_hours} h dark, ${n.events.moonless_hours} h without Moon</div>${pickB(n.top.dual, d.gear.dual_name || 'No filter', true)}${pickB(n.top.broad, 'No filter', false)}</div>`; }).join('')}</div>`;
   $$('[data-night]').forEach(b => b.onclick = () => openTarget(b.dataset.night));
 }
 /* Log */
@@ -241,7 +242,7 @@ async function renderLog() {
   const proj = Object.values(sum).map(p => ({ ...p, t: S.data.targets.find(t => t.id === p.id) })).filter(p => p.t).sort((a, b) => b.h - a.h);
   view.innerHTML = `<div class="page"><h1>Imaging log</h1><p>${rows.length ? `${H(rows.reduce((a, r) => a + r.hours, 0))} across ${proj.length} ${proj.length === 1 ? 'target' : 'targets'}. Goals are for ${esc(S.data.site.name)}.` : 'Nothing logged yet. Open a target and save the hours you captured. Unfinished projects then move up the nightly list.'}</p>
   <div class="projects">${proj.map(p => { const g = p.t.ref_hours[S.data.site.id]; return `<button class="proj" data-id="${p.id}"><b>${esc(p.name)}</b><span class="num">${H(p.h)} of ${H(g)}</span><span class="meter"><i style="width:${Math.min(100, p.h / g * 100)}%"></i></span></button>`; }).join('')}</div>
-  ${rows.length ? `<table class="num"><tr><th>Night</th><th>Target</th><th>Hours</th><th>Filter</th><th></th></tr>${rows.map(r => `<tr><td>${esc(r.day)}</td><td>${esc(r.name)}${r.notes ? `<br><small style="color:var(--dim)">${esc(r.notes)}</small>` : ''}</td><td>${r.hours}</td><td>${esc(r.filter)}</td><td><button data-del="${r.id}" style="color:var(--dim)">Delete</button></td></tr>`).join('')}</table>` : ''}</div>`;
+  ${rows.length ? `<table class="num"><tr><th>Night</th><th>Target</th><th>Hours</th><th>Setup</th><th></th></tr>${rows.map(r => `<tr><td>${esc(r.day)}</td><td>${esc(r.name)}${r.notes ? `<br><small style="color:var(--dim)">${esc(r.notes)}</small>` : ''}</td><td>${r.hours}</td><td>${esc(r.filter)}${r.gear ? `<br><small style="color:var(--dim)">${esc(r.gear)}</small>` : ''}</td><td><button data-del="${r.id}" style="color:var(--dim)">Delete</button></td></tr>`).join('')}</table>` : ''}</div>`;
   $$('[data-del]').forEach(b => b.onclick = async () => { if (b.textContent === 'Delete') { b.textContent = 'Confirm'; b.style.color = 'var(--no)'; setTimeout(() => { b.textContent = 'Delete'; b.style.color = 'var(--dim)'; }, 3000); return; } try { await api(`api/log/${b.dataset.del}`, 'DELETE'); await load(); renderLog(); } catch (e) { toast(e.message); } });
 }
 /* Sites */
@@ -253,6 +254,8 @@ const siteCtx = {
     await swap(VIEWS[S.tab]);
   }
 };
+siteCtx.useRig = async id => { if (id === S.data.gear.id) return; closeMenu(); try { await api(`api/gear/${id}/use`, 'PUT'); await siteCtx.saved(`Now planning with ${S.data.gears.find(g => g.id === id)?.name || 'this rig'}`); } catch (e) { toast(e.message); } };
+const addRig = () => { closeMenu(); rigSheet(siteCtx, null); };
 const addSite = () => { closeMenu(); siteSheet(siteCtx, null); };
 let compareCache = {};
 async function compare(day = '') {
@@ -270,30 +273,26 @@ async function renderCompare() {
 /* Settings */
 async function renderSettings() {
   const s = await api('api/settings'); if (S.tab !== 'settings') return;
-  const N = (l, k, v) => `<label class="field">${l}<input type="number" step="any" data-k="${k}" value="${v ?? ''}" required></label>`, G = s.gear;
-  view.innerHTML = `<div class="page"><h1>Settings</h1><p>Every estimate comes from these numbers.</p>
+  view.innerHTML = `<div class="page"><h1>Settings</h1><p>Every estimate comes from your sites and rigs.</p>
   <section class="block"><h2>Sites</h2><div id="sitelist"></div></section>
-  <section class="block"><h2>Gear</h2><form id="setf"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px"><label class="field wide">Name<input data-k="name" value="${esc(G.name)}" maxlength="80"></label>
-  ${N('Aperture, mm', 'aperture', G.aperture)}${N('Focal length, mm', 'focal', G.focal)}${N('Pixel size, µm', 'pixel', G.pixel)}${N('Pixels wide', 'px_w', G.px_w)}${N('Pixels high', 'px_h', G.px_h)}${N('Read noise, e', 'read_noise', G.read_noise)}${N('Sub length without filter, s', 'sub_broadband', G.sub_broadband)}${N('Sub length with filter, s', 'sub_dual', G.sub_dual)}<label class="field">Dual band filter<input data-k="dual_name" value="${esc(G.dual_name)}" maxlength="40"></label>${N('Filter width, nm', 'dual_bw', G.dual_bw)}${N('Gust limit, km/h', 'gust_limit', G.gust_limit)}</div>
-  <button class="btn main" style="width:100%;margin-top:18px">Save gear</button></form></section><p class="note" style="color:var(--faint);font-size:13.5px">Weather from Open-Meteo and 7Timer. Images from the Digitized Sky Survey via CDS. Maps from OpenStreetMap contributors. Catalog positions from OpenNGC (CC BY-SA 4.0) and Stellarium. Star map from d3-celestial.</p></div>`;
-  siteList(siteCtx, $('#sitelist'), s, addSite);
-  $('#setf').onsubmit = async e => { e.preventDefault(); try { const now = await api('api/settings'); $$('#setf [data-k]').forEach(i => now.gear[i.dataset.k] = i.type === 'number' ? +i.value : i.value); await api('api/settings', 'PUT', now); await siteCtx.saved('Gear saved'); } catch (x) { toast(x.message); } };
+  <section class="block"><h2>Gear</h2><div id="riglist"></div></section><p class="note" style="color:var(--faint);font-size:13.5px">Gear numbers are typical published values, and you can edit any of them. Weather from Open-Meteo and 7Timer. Images from the Digitized Sky Survey via CDS. Maps from OpenStreetMap contributors. Catalog positions from OpenNGC (CC BY-SA 4.0) and Stellarium. Star map from d3-celestial.</p></div>`;
+  siteList(siteCtx, $('#sitelist'), s, addSite); rigList(siteCtx, $('#riglist'), s);
 }
 /* Shell */
 async function load() { const r = await api(`api/tonight${S.site ? `?site=${encodeURIComponent(S.site)}` : ''}`).catch(e => { if (e.status === 404 && S.site) { S.site = null; return api('api/tonight'); } throw e; }); S.data = r; S.site = r.site.id; S.loaded = Date.now(); renderSites(); }
 /* Site switcher */
 const shortName = n => n.split(' (')[0];
-function renderSites() { $('#site-now').textContent = shortName(S.data.site.name); $('#site-btn').hidden = false; }
+function renderSites() { $('#site-now').textContent = shortName(S.data.site.name); $('#rig-now').textContent = S.data.gear.name; $('#site-btn').hidden = false; }
 function closeMenu(refocus) { const m = $('#site-menu'); if (m.hidden) return; m.hidden = true; $('#site-btn').setAttribute('aria-expanded', false); if (refocus) $('#site-btn').focus(); }
 async function openMenu() {
   const m = $('#site-menu');
-  const draw = c => { m.innerHTML = `<div class="opts">${S.data.sites.map(s => { const r = c?.sites.find(x => x.id === s.id), v = r?.verdict; return `<button data-s="${s.id}" aria-current="${s.id === S.site}"><i class="state ${v?.status || ''}"></i><span><b>${esc(s.name)}</b><small class="num">Bortle ${s.bortle}${v ? `, ${esc(v.title.toLowerCase())}${v.clear_hours != null ? `, ${H(v.clear_hours)} clear` : ''}` : c === null ? '' : ', checking tonight'}</small></span></button>`; }).join('')}</div><div class="foot"><a class="btn" href="#compare">Compare sites</a><button class="btn" data-new>Add site</button></div>`; };
+  const draw = c => { m.innerHTML = `<div class="opts"><h3>Site</h3>${S.data.sites.map(s => { const r = c?.sites.find(x => x.id === s.id), v = r?.verdict; return `<button data-s="${s.id}" aria-current="${s.id === S.site}"><i class="state ${v?.status || ''}"></i><span><b>${esc(s.name)}</b><small class="num">Bortle ${s.bortle}${v ? `, ${esc(v.title.toLowerCase())}${v.clear_hours != null ? `, ${H(v.clear_hours)} clear` : ''}` : c === null ? '' : ', checking tonight'}</small></span></button>`; }).join('')}<h3>Gear</h3>${S.data.gears.map(g => `<button data-g="${g.id}" aria-current="${g.id === S.data.gear.id}"><i class="state ${g.id === S.data.gear.id ? 'sel' : ''}"></i><span><b>${esc(g.name)}</b></span></button>`).join('')}</div><div class="foot"><a class="btn" href="#compare">Compare sites</a><button class="btn" data-new>Add site</button><button class="btn" data-newrig>Add rig</button></div>`; };
   draw(); m.hidden = false; $('#site-btn').setAttribute('aria-expanded', true); $('[aria-current=true]', m)?.focus({ preventScroll: true });
   let c = null; try { c = await compare(); } catch {}
   if (!m.hidden) { const f = document.activeElement?.dataset?.s; draw(c); if (f) $(`[data-s="${f}"]`, m)?.focus({ preventScroll: true }); }
 }
 $('#site-btn').onclick = () => $('#site-menu').hidden ? openMenu() : closeMenu();
-$('#site-menu').onclick = async e => { if (e.target.closest('[data-new]')) return addSite(); if (e.target.closest('a')) return closeMenu(); const b = e.target.closest('[data-s]'); if (b) { closeMenu(true); if (await useSite(b.dataset.s)) await swap(VIEWS[S.tab]); } };
+$('#site-menu').onclick = async e => { if (e.target.closest('[data-new]')) return addSite(); if (e.target.closest('[data-newrig]')) return addRig(); const rb = e.target.closest('[data-g]'); if (rb) { closeMenu(true); return siteCtx.useRig(rb.dataset.g); } if (e.target.closest('a')) return closeMenu(); const b = e.target.closest('[data-s]'); if (b) { closeMenu(true); if (await useSite(b.dataset.s)) await swap(VIEWS[S.tab]); } };
 document.addEventListener('pointerdown', e => { if (!e.target.closest('.site-pick')) closeMenu(); });
 addEventListener('keydown', e => { const m = $('#site-menu'); if (m.hidden) return; if (e.key === 'Escape') closeMenu(true); const l = $$('button,a', m), i = l.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); l.at((i + d + l.length) % l.length).focus(); } });
 async function useSite(id) { if (id === S.site) return true; const old = S.site; S.site = id; $('#site-now').textContent = shortName(S.data.sites.find(x => x.id === id)?.name || ''); try { await load(); store.set('site', S.site); return true; } catch (x) { S.site = old; renderSites(); toast(x.message); return false; } }

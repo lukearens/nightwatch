@@ -149,6 +149,49 @@ def test_seasons(client):
         assert r[t] == client.get(f"/api/target/{t}/months?site=home").json()["months"]
     assert max(range(12), key=lambda i: r["m42"][i]) in (0, 11) and r["m42"][6] == 0
 
+def rig(**k): return {**e.DEFAULTS, "gear": {**e.DEFAULTS["gear"], **k}}
+
+def test_rig_physics():
+    d = date(2027, 1, 7); ref = lambda **k: by(e.evaluate(rig(**k), HOME, d))
+    a = ref()
+    assert a["m101"]["ref_hours"]["home"] == pytest.approx(31.3, abs=.2)       # the standard rig keeps its calibration
+    none, wide, dslr, mono = ref(dual_bw=None, dual_name=""), ref(dual_bw=7), ref(ha_pass=25), ref(mono=True, qe=91)
+    t = "ic1805"
+    assert a[t]["need"] < wide[t]["need"] < none[t]["need"] and none[t]["filter"] == "No filter"
+    assert dslr[t]["need"] > 2 * a[t]["need"] and dslr["m101"]["need"] == a["m101"]["need"]
+    assert mono[t]["need"] < a[t]["need"]
+    assert e.optics(rig(reducer=.7)["gear"])["f_ratio"] == pytest.approx(3.78)
+    big = ref(aperture=203, focal=2032, obstruction=34)
+    assert big["m57"]["frame"]["score"] > a["m57"]["frame"]["score"] and big["m31"]["frame"]["mosaic"]
+
+def test_rigs_saved_and_switched(client):
+    s = client.get("/api/settings").json()
+    s["gears"].append({**s["gears"][0], "id": "c8", "name": "C8", "aperture": 203, "focal": 2032, "dual_bw": None, "dual_name": ""})
+    assert client.put("/api/settings", json=s, headers=W).status_code == 200
+    assert client.get("/api/tonight").json()["gear"]["id"] == "main"
+    assert client.put("/api/gear/c8/use", headers=W).json()["gear"]["name"] == "C8"
+    assert client.get("/api/tonight").json()["optics"]["f_ratio"] == pytest.approx(10, abs=.1)
+    client.post("/api/log", json={"target": "m57", "day": "2026-12-23", "filter": "No filter", "hours": 1, "site": "x"}, headers=W)
+    row = client.get("/api/log").json()[0]; assert row["gear"] == "C8"; client.delete(f"/api/log/{row['id']}", headers=W)
+    assert client.put("/api/gear/nope/use", headers=W).status_code == 404
+    s = client.get("/api/settings").json(); s["gears"].pop()
+    assert client.put("/api/settings", json=s, headers=W).json()["active_gear"] == "main"
+
+def test_old_settings_and_log_upgrade(client):
+    old = {"active_site": "home", "sites": e.DEFAULTS["sites"], "gear": {"name": "Old rig", "aperture": 61, "focal": 360}}
+    main.query("INSERT INTO settings(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", json.dumps(old))
+    s = client.get("/api/settings").json()
+    assert s["gear"]["name"] == "Old rig" and s["gear"]["focal"] == 360 and s["gear"]["pixel"] == 3.76
+    main.query("ALTER TABLE log DROP COLUMN gear"); main.init_db()
+    assert client.get("/api/log").status_code == 200
+    main.query("DELETE FROM settings")
+
+def test_gear_library():
+    lib = json.loads((main.STATIC / "gear.json").read_text())
+    for c in lib["cameras"]: main.Gear(id="x", name="x", aperture=80, focal=400, sub_broadband=60, sub_dual=60, **{k: v for k, v in c.items() if k not in ("name", "group")})
+    for s in lib["scopes"]: assert 1.3 < s["focal"] / s["aperture"] < 16, s["name"]
+    for k in lib: assert len({x["name"] for x in lib[k]}) == len(lib[k])
+
 def test_images_are_cached(client):
     for _ in range(2): assert client.get("/api/img/m42?view=frame").content.startswith(b"\xff\xd8")
     assert client.calls.count("alasky.cds.unistra.fr") == 1

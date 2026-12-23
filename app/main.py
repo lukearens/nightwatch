@@ -37,6 +37,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, target TEXT NOT NULL, day TEXT NOT NULL,
             filter TEXT NOT NULL, hours REAL NOT NULL, site TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS flags(target TEXT PRIMARY KEY, flag TEXT NOT NULL);""")
+        if "gear" not in [r["name"] for r in c.execute("PRAGMA table_info(log)")]:
+            c.execute("ALTER TABLE log ADD COLUMN gear TEXT NOT NULL DEFAULT ''")
     c.close()
 
 def query(sql, *a):
@@ -50,7 +52,11 @@ def load_settings():
     s = copy.deepcopy(engine.DEFAULTS)
     if rows:
         saved = json.loads(rows[0]["body"])
-        s = {**s, **saved, "gear": {**s["gear"], **saved.get("gear", {})}}
+        if "gears" not in saved:      # saved before rigs existed
+            saved["gears"] = [{**s["gears"][0], **saved.get("gear", {})}]
+        s = {**s, **saved}
+    s["gear"] = next((g for g in s["gears"] if g["id"] == s["active_gear"]), s["gears"][0])
+    s["active_gear"] = s["gear"]["id"]
     return s
 
 async def refresher():
@@ -108,7 +114,16 @@ class Site(BaseModel):
         return v
 
 class Gear(BaseModel):
-    name: str = Field(max_length=80)
+    id: str = Field(pattern=r"^[a-z0-9-]{1,40}$")
+    name: str = Field(min_length=1, max_length=80)
+    scope: str = Field("", max_length=60)
+    camera: str = Field("", max_length=60)
+    notes: str = Field("", max_length=1000)
+    reducer: float = Field(1, ge=0.2, le=5)
+    obstruction: float = Field(0, ge=0, le=70)
+    qe: float = Field(80, ge=5, le=100)
+    ha_pass: float = Field(100, ge=1, le=100)
+    mono: bool = False
     aperture: float = Field(gt=5, le=2000)
     focal: float = Field(gt=5, le=20000)
     pixel: float = Field(gt=0.5, le=30)
@@ -117,14 +132,15 @@ class Gear(BaseModel):
     read_noise: float = Field(ge=0, le=50)
     sub_broadband: float = Field(ge=1, le=3600)
     sub_dual: float = Field(ge=1, le=3600)
-    dual_name: str = Field(max_length=40)
-    dual_bw: float = Field(ge=1, le=50)
+    dual_name: str = Field("", max_length=40)
+    dual_bw: Optional[float] = Field(None, ge=1, le=50)      # empty means no narrowband filter
     gust_limit: float = Field(35, ge=5, le=150)
 
 class Settings(BaseModel):
     active_site: str
     sites: list[Site] = Field(min_length=1, max_length=30)
-    gear: Gear
+    gears: list[Gear] = Field(min_length=1, max_length=20)
+    active_gear: str
 
 class Entry(BaseModel):
     target: str
@@ -167,6 +183,7 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
     sky = [h for h in wx["sky"] if a and b and a - 5400 <= h["t"] <= b + 5400]
     return {"day": d.isoformat(), "site": st, "sites": [{"id": x["id"], "name": x["name"], "bortle": x["bortle"]} for x in engine.live_sites(s)],
             "optics": engine.optics(s["gear"]), "gear": s["gear"], "events": ev,
+            "gears": [{"id": g["id"], "name": g["name"]} for g in s["gears"]],
             "verdict": verdict,
             "weather": {"hours": hours, "sky": sky, "fetched": wx["fetched"], "source": wx.get("source")},
             "track": {"unix": [int(x) for x in ng["unix"][::3]], "sun": [round(float(x), 1) for x in ng["sun"][::3]],
@@ -262,11 +279,21 @@ def get_settings(): return load_settings()
 def put_settings(body: Settings):
     ids = [x.id for x in body.sites]
     if len(set(ids)) != len(ids): raise HTTPException(422, "Two sites share an id")
+    rigs = [g.id for g in body.gears]
+    if len(set(rigs)) != len(rigs): raise HTTPException(422, "Two rigs share an id")
+    if body.active_gear not in rigs: body.active_gear = rigs[0]
     live = [x.id for x in body.sites if not x.archived]
     if not live: raise HTTPException(422, "Keep at least one site that is not archived")
     if body.active_site not in live: body.active_site = live[0]
     query("INSERT INTO settings(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", body.model_dump_json())
     return load_settings()
+
+@app.put("/api/gear/{gid}/use")
+def use_gear(gid: str):
+    s = load_settings()
+    if gid not in [g["id"] for g in s["gears"]]: raise HTTPException(404, "Unknown rig")
+    s["active_gear"] = gid
+    return put_settings(Settings(**s))
 
 @app.get("/api/log")
 def get_log():
@@ -280,8 +307,8 @@ def get_log():
 @app.post("/api/log", status_code=201)
 def add_log(e: Entry):
     if e.target not in engine.BY_ID: raise HTTPException(404, "Unknown target")
-    query("INSERT INTO log(target,day,filter,hours,site,notes) VALUES(?,?,?,?,?,?)",
-          e.target, e.day.isoformat(), e.filter, e.hours, e.site, e.notes)
+    query("INSERT INTO log(target,day,filter,hours,site,notes,gear) VALUES(?,?,?,?,?,?,?)",
+          e.target, e.day.isoformat(), e.filter, e.hours, e.site, e.notes, load_settings()["gear"]["name"])
     return {"ok": True}
 
 @app.delete("/api/log/{eid}")

@@ -41,15 +41,21 @@ DEFAULTS = {
          "tz": "America/Chicago", "sqm": 21.2, "bortle": 4, "min_alt": 25, "glow_az": 50, "glow": 3, "horizon": [],
          "drive_min": None, "notes": "Power available", "archived": False},
     ],
-    "gear": {"name": "Apertura 75Q + ASI2600MC Air", "aperture": 75, "focal": 405, "pixel": 3.76,
-             "px_w": 6248, "px_h": 4176, "read_noise": 1.5, "sub_broadband": 120, "sub_dual": 300,
-             "dual_name": "L-Ultimate", "dual_bw": 3.0, "gust_limit": 35},
+    "active_gear": "main",
+    "gears": [
+        {"id": "main", "name": "Apertura 75Q + ASI2600MC Air", "scope": "Apertura 75Q", "camera": "ZWO ASI2600MC Air",
+         "aperture": 75, "focal": 405, "reducer": 1.0, "obstruction": 0, "pixel": 3.76, "px_w": 6248, "px_h": 4176,
+         "read_noise": 1.5, "qe": 80, "ha_pass": 100, "mono": False, "sub_broadband": 120, "sub_dual": 300,
+         "dual_name": "L-Ultimate", "dual_bw": 3.0, "gust_limit": 35, "notes": "AM3N, TC40 tripod, EAF, AC power"},
+    ],
 }
+DEFAULTS["gear"] = DEFAULTS["gears"][0]     # the rig in use, always derived from active_gear
 
 def optics(g):
-    scale = 206.265 * g["pixel"] / g["focal"]
+    focal = g["focal"] * g.get("reducer", 1)
+    scale = 206.265 * g["pixel"] / focal
     return {"scale": scale, "fov_w": g["px_w"] * scale / 60, "fov_h": g["px_h"] * scale / 60,
-            "f_ratio": g["focal"] / g["aperture"]}
+            "f_ratio": focal / g["aperture"], "focal": focal}
 
 def live_sites(settings):
     return [s for s in settings["sites"] if not s.get("archived")]
@@ -149,22 +155,32 @@ def rates(gear, parts, alt):
     x = _airmass(alt)
     o = optics(gear)
     collect = math.pi / 4 * (gear["aperture"] / 10) ** 2 * o["scale"] ** 2 * 0.9
+    collect *= 1 - (gear.get("obstruction", 0) / 100) ** 2
+    collect *= gear.get("qe", 80) / 80          # the QE figures below are for an 80% sensor
+    mono, filtered = gear.get("mono", False), bool(gear.get("dual_bw"))
+    width = 1700 if mono else 850               # A per pixel: an LRGB average, or one Bayer color
+    line_a = gear["dual_bw"] * 10 if filtered else 2800 if mono else 850
+    glass = 0.88 if filtered else 1.0
     rn2 = gear["read_noise"] ** 2
     goal = SNR_GOAL ** 2
     sb = np.array([t["sb"] if t["sb"] else 99 for t in TARGETS])[:, None]
     ha = np.array([t["ha"] for t in TARGETS])[:, None]
     o3 = np.array([t["o3"] for t in TARGETS])[:, None]
 
-    sig = 1000 * 10 ** (-0.4 * (sb + 0.2 * (x - 1))) * collect * 850 * 0.7
-    sky = _photons(natural + lp + moon) * collect * 850 * 0.7
+    sig = 1000 * 10 ** (-0.4 * (sb + 0.2 * (x - 1))) * collect * width * 0.7
+    sky = _photons(natural + lp + moon) * collect * width * 0.7
     broad = sig ** 2 * BIN / (sig + sky + rn2 / gear["sub_broadband"]) * 3600 / goal
 
-    def line(strength, qe, frac, k, lp_f, moon_f):
-        s = strength * RAYLEIGH * collect * 0.88 * qe * 10 ** (-0.4 * k * (x - 1))
-        # City light is weaker between lamp lines; moonlight is bluer than sunlight
-        b = _photons(natural * 0.5 + lp * lp_f + moon * moon_f) * collect * 0.88 * qe * gear["dual_bw"] * 10
+    # City light is weaker between lamp lines, and moonlight is bluer than sunlight. That only helps behind a filter.
+    dim = (0.5, 0.35, 0.6, 0.45, 1.1) if filtered else (1, 1, 1, 1, 1)
+    def line(strength, qe, frac, k, lp_f, moon_f, passed=1.0):
+        s = strength * RAYLEIGH * collect * glass * qe * passed * 10 ** (-0.4 * k * (x - 1))
+        b = _photons(natural * dim[0] + lp * lp_f + moon * moon_f) * collect * glass * qe * line_a * (passed if filtered else 1)
         return s ** 2 * BIN * frac / (s + b + rn2 / gear["sub_dual"]) * 3600 / goal
-    return broad, line(ha, 0.6, 0.25, 0.10, 0.35, 0.6), line(o3, 0.6, 0.75, 0.18, 0.45, 1.1)
+    # Color sensors see Ha in one pixel of four and OIII in three. Mono sees each in all, but splits its time.
+    fh, fo = ((0.5, 0.5) if filtered else (1, 1)) if mono else (0.25, 0.75)
+    return (broad, line(ha, 0.6, fh, 0.10, dim[1], dim[2], gear.get("ha_pass", 100) / 100),
+            line(o3, 0.6, fo, 0.18, dim[3], dim[4]))
 
 def combine_dual(rha, ro3):
     """The limiting line sets the pace when both lines matter to the picture."""
@@ -251,7 +267,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
     results = []
     for i, t in enumerate(TARGETS):
         d = is_dual(t)
-        dark = dark_mask(ng, d)
+        dark = dark_mask(ng, d and bool(gear["dual_bw"]))
         use = visible[i] & dark
         hours = float(use.sum() * dt)
         rate = dual[i] if d else broad[i]
@@ -284,7 +300,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
             **t, "score": round(float(min(score, 100)), 1), "hours": round(hours, 1),
             "clear_hours": round(float((use * clear).sum() * dt), 1) if clear is not None else None,
             "need": round(need, 1) if need else None, "progress": round(frac, 3),
-            "filter": gear["dual_name"] if d else "No filter", "dual": d,
+            "filter": gear["dual_name"] if d and gear["dual_bw"] else "No filter", "dual": d,
             "need_ha": _need(rha[i], use), "need_o3": _need(ro3[i], use) if t["o3"] >= 0.12 * t["ha"] else None,
             "moon_eff": round(moon_eff, 2), "speed": round(speed, 5),
             "start": float(ng["unix"][best[0]]) if best else None,
