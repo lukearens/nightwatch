@@ -1,8 +1,8 @@
 services:
-  nightlist:
+  nightwatch:
     build: .
-    image: nightlist:latest
-    container_name: nightlist
+    image: nightwatch:latest
+    container_name: nightwatch
     restart: unless-stopped
     ports:
       - "8474:8000"

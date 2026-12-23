@@ -15,19 +15,21 @@ from . import engine, weather
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
-log = logging.getLogger("nightlist")
+log = logging.getLogger("nightwatch")
 DATA = Path(os.environ.get("DATA_DIR", "data"))
 STATIC = Path(__file__).parent / "static"
 IMG_GATE = asyncio.Semaphore(3)
 
 def db():
-    c = sqlite3.connect(DATA / "nightlist.db", timeout=10)
+    c = sqlite3.connect(DATA / "nightwatch.db", timeout=10)
     c.row_factory = sqlite3.Row
     return c
 
 def init_db():
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "images").mkdir(exist_ok=True)
+    old, new = DATA / "nightlist.db", DATA / "nightwatch.db"   # name used by the first release
+    if old.exists() and not new.exists(): old.rename(new)
     c = db()
     with c:
         c.executescript("""
@@ -63,19 +65,19 @@ async def refresher():
 @asynccontextmanager
 async def lifespan(app):
     init_db()
-    app.state.http = httpx.AsyncClient(timeout=8, headers={"User-Agent": "nightlist/1.0"})
+    app.state.http = httpx.AsyncClient(timeout=8, headers={"User-Agent": "nightwatch/1.0"})
     task = asyncio.create_task(refresher())
     yield
     task.cancel()
     await app.state.http.aclose()
 
-app = FastAPI(title="Nightlist", lifespan=lifespan)
+app = FastAPI(title="Nightwatch", lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 @app.middleware("http")
 async def headers(request: Request, call_next):
     # Changes must come from this page: another site cannot send this header without permission
-    if request.method not in ("GET", "HEAD") and request.headers.get("x-nightlist") != "1":
+    if request.method not in ("GET", "HEAD") and request.headers.get("x-nightwatch") != "1":
         return JSONResponse({"detail": "Missing request header"}, 403)
     r = await call_next(request)
     if not request.url.path.startswith("/api/img"): r.headers["Cache-Control"] = "no-cache"

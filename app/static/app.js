@@ -7,7 +7,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const S = { data: null, site: store.get('site'), filter: 'any', kind: '', q: '', gems: false, shown: 14, dome: null, tab: '' };
 
 async function api(path, method = 'GET', body) {
-  const r = await fetch(path, { method, headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-nightlist': '1' }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(path, { method, headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-nightwatch': '1' }, body: body ? JSON.stringify(body) : undefined });
   if (!r.ok) {
     let d; try { d = (await r.json()).detail } catch {}
     const e = new Error(Array.isArray(d) ? d.map(x => `${x.loc.slice(1).join(' ')}: ${x.msg}`).join('. ') : d || `Server answered ${r.status}`); e.status = r.status; throw e;

@@ -1,9 +1,9 @@
-# Nightlist
+# Nightwatch
 
 Suggests what to photograph tonight from your gear, sky, Moon, horizon and forecast.
 
 ## Install on a Synology NAS
-1. In File Station, create `docker/nightlist` and extract this folder's contents there, so `compose.yaml` sits directly inside it.
+1. In File Station, create `docker/nightwatch` and extract this folder's contents there, so `compose.yaml` sits directly inside it.
 2. Create an empty `data` folder next to `compose.yaml`.
 3. In Container Manager, open Project, then Create. Pick that folder and use the existing `compose.yaml`. The first build takes a few minutes.
 4. Open `http://NAS-ADDRESS:8474`.

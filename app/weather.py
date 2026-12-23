@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import httpx
 
-log = logging.getLogger("nightlist.weather")
+log = logging.getLogger("nightwatch.weather")
 FIELDS = {"cloud_cover": "cloud", "cloud_cover_low": "low", "cloud_cover_mid": "mid", "cloud_cover_high": "high",
           "temperature_2m": "temp", "dew_point_2m": "dew", "wind_speed_10m": "wind", "wind_gusts_10m": "gust",
           "precipitation_probability": "precip", "relative_humidity_2m": "rh"}

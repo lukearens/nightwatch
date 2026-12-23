@@ -5,7 +5,7 @@ import httpx, numpy as np, pytest
 from fastapi.testclient import TestClient
 from app import engine as e, main, weather
 HOME, DARK = e.DEFAULTS["sites"]
-W = {"x-nightlist": "1"}
+W = {"x-nightwatch": "1"}
 
 def by(res): return {r["id"]: r for r in res}
 
