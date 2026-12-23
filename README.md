@@ -13,6 +13,11 @@ There is no login. Keep it on your LAN or VPN, or put access control in front of
 
 To update, replace the files (keep `data/`), then in Container Manager choose the project, Action, Build.
 
+## Sites
+Use the site menu at the top to switch, add or compare. Set a position by tapping the map, using your phone's location, or pasting coordinates or a full map link (short `goo.gl` links hide the position). The first site in Settings is your home base, and Compare sites shows what each site is worth tonight in hours at home. Archived sites keep their log entries.
+
+The map loads tiles from OpenStreetMap in your browser while the site form is open. Elevation and time zone come from Open-Meteo.
+
 ## How the numbers work
 For every 10 minutes of the night, the app estimates signal and sky background for each target, including moonlight, height and light pollution. "Hours to goal" is the time to reach a signal to noise ratio of 20 in 4x4 pixel blocks. Emission line strengths and dust brightness in `tools/curated.txt` are hand estimates, so treat hours as good to about a factor of two. Tune `SNR_GOAL` in `app/engine.py` if your results differ.
 
@@ -23,4 +28,4 @@ Edit `tools/curated.txt`, then run `tools/build_catalog.py` with OpenNGC's `NGC.
 `pip install -r requirements.txt pytest && python -m pytest`
 
 ## Credits
-Positions and sizes from OpenNGC (CC BY-SA 4.0) and Stellarium. Stars from d3-celestial (BSD). Font Instrument Sans (OFL). Survey images: DSS via CDS hips2fits. Weather: Open-Meteo and 7Timer.
+Positions and sizes from OpenNGC (CC BY-SA 4.0) and Stellarium. Stars from d3-celestial (BSD). Font Instrument Sans (OFL). Maps: OpenStreetMap contributors, shown with Leaflet (BSD). Survey images: DSS via CDS hips2fits. Weather: Open-Meteo and 7Timer.

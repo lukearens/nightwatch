@@ -1,4 +1,5 @@
 import { Dome } from './dome.js';
+import { siteSheet, siteList, compareHTML } from './sites.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const view = $('#view'), sheet = $('#sheet'), app = $('#app');
@@ -143,19 +144,24 @@ function renderTonight() {
 view.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) openTarget(b.dataset.id); });
 
 /* Target sheet */
-let lastFocus, openId = null;
-function closeSheet() { if (!openId) return; openId = null; app.classList.remove('sheet-open'); sheet.inert = true; sheet.style.transform = ''; S.dome?.select(null); lastFocus?.focus?.({ preventScroll: true }); }
+let lastFocus, openId = null, guard = null;
+/* A guard may return false once to protect unsaved input */
+function closeSheet(force) { if (!openId || (force !== true && guard && !guard())) return; openId = guard = null; closeMenu(); app.classList.remove('sheet-open'); sheet.inert = true; sheet.style.transform = ''; S.dome?.select(null); lastFocus?.focus?.({ preventScroll: true }); }
 async function openTarget(id) {
   if (!S.data) await load();
   const t = S.data.targets.find(x => x.id === id); if (!t) return;
+  showSheet(id, () => renderSheet(t)); S.dome?.select(id);
+}
+function showSheet(id, render, guardFn = null) {
   if (!openId) lastFocus = document.activeElement;
-  openId = id; S.dome?.select(id); renderSheet(t); sheet.scrollTop = 0; sheet.inert = false; app.classList.add('sheet-open'); $('.close', sheet).focus({ preventScroll: true });
+  openId = id; guard = guardFn; render(); sheet.scrollTop = 0; sheet.inert = false; app.classList.add('sheet-open');
+  $('.close', sheet).onclick = () => closeSheet(); dragClose(); $('.close', sheet).focus({ preventScroll: true });
 }
 const hms = d => { const s = Math.round(d / 15 * 3600); return `${s / 3600 | 0}h ${s % 3600 / 60 | 0}m ${s % 60}s`; };
 const dms = d => { const s = Math.round(Math.abs(d) * 3600); return `${d < 0 ? '-' : '+'}${s / 3600 | 0}° ${s % 3600 / 60 | 0}′ ${s % 60}″`; };
 function renderSheet(t) {
   const d = S.data, o = d.optics, tall = t.h > t.w, W = tall ? o.fov_h : o.fov_w, Hh = tall ? o.fov_w : o.fov_h, P = t.frame.panels;
-  const refs = d.sites.map(s => [s.name, t.ref_hours[s.id]]), mx = Math.max(...refs.map(r => Math.min(r[1], 400)));
+  const refs = d.sites.map(s => [s.name, t.ref_hours[s.id]]).sort((a, b) => a[1] - b[1]).slice(0, 8), mx = Math.max(...refs.map(r => Math.min(r[1], 400)));
   // Until mid afternoon, a new log entry is most likely about last night
   const lastNight = new Date(Date.now() - 15 * 3600e3).toLocaleDateString('en-CA', { timeZone: tz() });
   const pa = t.pa != null && t.w !== t.h && !tall ? ` Long axis is at position angle ${Math.round(t.pa)}°.` : '';
@@ -174,14 +180,12 @@ function renderSheet(t) {
   <h3>Log imaging time</h3><form class="grid" id="logf"><label class="field">Night of<input type="date" name="day" value="${lastNight}" required></label><label class="field">Hours<input type="number" name="hours" min="0.1" max="24" step="any" inputmode="decimal" required></label>
   <label class="field wide">Filter<select name="filter"><option>${esc(t.filter)}</option><option>${t.dual ? 'No filter' : esc(d.gear.dual_name)}</option></select></label><label class="field wide">Notes<input name="notes" maxlength="1000"></label><button class="btn main wide">Save to log</button></form></div>`;
   wirePics(sheet); drawAlt(t);
-  $('.close', sheet).onclick = closeSheet;
   $$('[data-flag]', sheet).forEach(b => b.onclick = async () => { const f = t.flag === b.dataset.flag ? null : b.dataset.flag; try { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); toast(f ? ({ favorite: 'Added to favorites', done: 'Marked done', hidden: 'Hidden from suggestions' })[f] : 'Cleared'); await load(); refreshOpen(t.id); } catch (e) { toast(e.message); } });
   $('#copy').onclick = async () => { const s = `${hms(t.ra)}, ${dms(t.dec)}`; try { await navigator.clipboard.writeText(s); toast(`Copied ${s}`); } catch { toast(s); } };
   $('#logf').onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); try { await api('api/log', 'POST', { ...f, hours: +f.hours, target: t.id, site: d.site.name }); toast('Saved to log'); await load(); refreshOpen(t.id); } catch (x) { toast(x.message); } };
   api(`api/target/${t.id}/months?site=${d.site.id}`).then(r => { const el = $('#months'); if (!el || openId !== t.id) return; const m = Math.max(...r.months, 1), n = +d.day.slice(5, 7) - 1; el.innerHTML = r.months.map((v, i) => `<div class="${i === n ? 'now' : ''}" title="${v} h"><div class="m"><i style="height:${v / m * 100}%"></i></div>${'JFMAMJJASOND'[i]}<br>${Math.round(v)}</div>`).join(''); }).catch(() => {});
-  dragClose();
 }
-function refreshOpen(id) { if (S.tab === 'tonight') { renderTonight(); } if (openId === id) { const y = sheet.scrollTop; renderSheet(S.data.targets.find(x => x.id === id)); sheet.scrollTop = y; S.dome?.select(id); } }
+function refreshOpen(id) { if (S.tab === 'tonight') { renderTonight(); } if (openId === id) { const y = sheet.scrollTop; renderSheet(S.data.targets.find(x => x.id === id)); $('.close', sheet).onclick = () => closeSheet(); dragClose(); sheet.scrollTop = y; S.dome?.select(id); } }
 function dragClose() {
   const g = $('.grab', sheet); let y0 = null, dy = 0;
   g.onpointerdown = e => { y0 = e.clientY; g.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; };
@@ -206,7 +210,7 @@ function drawAlt(t) {
   svg.onpointerleave = hide; svg.onblur = hide; svg.onfocus = () => svg.matches(':focus-visible') && show(cur);
   svg.onkeydown = ev => { const k = { ArrowLeft: -900, ArrowRight: 900 }[ev.key]; if (k) { ev.preventDefault(); show(cur + k); } };
 }
-$('#scrim').onclick = closeSheet;
+$('#scrim').onclick = () => closeSheet();
 addEventListener('keydown', e => {
   if (!openId) return; if (e.key === 'Escape') closeSheet();
   if (e.key === 'Tab') { const f = $$('button,input,select,summary,[tabindex="0"]', sheet).filter(x => x.offsetParent !== null || x.tagName === 'svg'), i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f.at(e.shiftKey ? -1 : 0).focus(); } }
@@ -231,49 +235,64 @@ async function renderLog() {
   ${rows.length ? `<table class="num"><tr><th>Night</th><th>Target</th><th>Hours</th><th>Filter</th><th></th></tr>${rows.map(r => `<tr><td>${esc(r.day)}</td><td>${esc(r.name)}${r.notes ? `<br><small style="color:var(--dim)">${esc(r.notes)}</small>` : ''}</td><td>${r.hours}</td><td>${esc(r.filter)}</td><td><button data-del="${r.id}" style="color:var(--dim)">Delete</button></td></tr>`).join('')}</table>` : ''}</div>`;
   $$('[data-del]').forEach(b => b.onclick = async () => { if (b.textContent === 'Delete') { b.textContent = 'Confirm'; b.style.color = 'var(--no)'; setTimeout(() => { b.textContent = 'Delete'; b.style.color = 'var(--dim)'; }, 3000); return; } try { await api(`api/log/${b.dataset.del}`, 'DELETE'); await load(); renderLog(); } catch (e) { toast(e.message); } });
 }
+/* Sites */
+const siteCtx = {
+  $, $$, esc, api, toast, sheet, showSheet, closeSheet, hours: H,
+  async saved(message, siteId) {
+    if (siteId) S.site = siteId;
+    closeSheet(true); compareCache = {}; await load(); store.set('site', S.site); toast(message);
+    await swap(VIEWS[S.tab]);
+  }
+};
+const addSite = () => { closeMenu(); siteSheet(siteCtx, null); };
+let compareCache = {};
+async function compare(day = '') {
+  const c = compareCache[day]; if (c && Date.now() - c.at < 600e3) return c.data;
+  const data = await api(`api/compare${day ? `?day=${day}` : ''}`); compareCache[day] = { at: Date.now(), data }; return data;
+}
+async function renderCompare() {
+  const first = await compare(), day = S.cmpDay || first.day, data = day === first.day ? first : await compare(day); if (S.tab !== 'compare') return;
+  const days = Array.from({ length: 8 }, (_, i) => new Date(Date.parse(first.day + 'T12:00:00Z') + i * 864e5).toISOString().slice(0, 10));
+  view.innerHTML = compareHTML(siteCtx, data, days, band);
+  $$('[data-day]').forEach(b => b.onclick = async () => { const old = S.cmpDay; S.cmpDay = b.dataset.day; $$('[data-day]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('.cmp-list').style.opacity = .4; try { await renderCompare(); $(`[data-day="${S.cmpDay}"]`)?.focus({ preventScroll: true }); } catch (e) { S.cmpDay = old; toast(e.message); await renderCompare(); } });
+  $$('[data-use]').forEach(b => b.onclick = async () => { if (await useSite(b.dataset.use)) location.hash = '#tonight'; });
+  $$('[data-add]').forEach(b => b.onclick = addSite);
+}
 /* Settings */
 async function renderSettings() {
   const s = await api('api/settings'); if (S.tab !== 'settings') return;
-  const N = (l, k, v, x = '') => `<label class="field">${l}<input type="number" step="any" data-k="${k}" value="${v ?? ''}" ${x}></label>`, G = s.gear;
-  view.innerHTML = `<div class="page"><h1>Settings</h1><p>Every estimate comes from these numbers.</p><form id="setf">
-  ${s.sites.map((x, i) => `<section class="block" data-i="${i}"><h2>${esc(x.name)}</h2><div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px">
-   <label class="field wide">Name<input data-k="name" value="${esc(x.name)}" required maxlength="60"></label>${N('Latitude', 'lat', x.lat, 'required')}${N('Longitude (- is west)', 'lon', x.lon, 'required')}${N('Elevation, m', 'elev', x.elev, 'required')}<label class="field">Time zone<input data-k="tz" value="${esc(x.tz)}" required></label>
-   ${N('Sky brightness, SQM', 'sqm', x.sqm, 'required')}${N('Bortle class', 'bortle', x.bortle, 'required')}${N('Lowest useful height, °', 'min_alt', x.min_alt, 'required')}${N('Direction of city glow, °', 'glow_az', x.glow_az, 'placeholder="even"')}${N('Glow strength, 0 to 10', 'glow', x.glow, 'required')}
-   <div class="field wide hz">Your horizon<canvas data-hz="${i}"></canvas><small>Drag across to trace trees and rooftops. North is at both ends, south in the middle.</small></div></div>
-   <div class="acts"><button type="button" class="btn" data-here="${i}">Use my location</button><button type="button" class="btn" data-clear="${i}">Clear horizon</button>${s.sites.length > 1 ? `<button type="button" class="btn" data-rm="${i}">Remove site</button>` : ''}</div></section>`).join('')}
-  <div class="block"><button type="button" class="btn" id="add">Add a site</button></div>
-  <section class="block" data-gear><h2>Gear</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px"><label class="field wide">Name<input data-k="name" value="${esc(G.name)}" maxlength="80"></label>
-  ${N('Aperture, mm', 'aperture', G.aperture)}${N('Focal length, mm', 'focal', G.focal)}${N('Pixel size, µm', 'pixel', G.pixel)}${N('Pixels wide', 'px_w', G.px_w)}${N('Pixels high', 'px_h', G.px_h)}${N('Read noise, e', 'read_noise', G.read_noise)}${N('Sub length without filter, s', 'sub_broadband', G.sub_broadband)}${N('Sub length with filter, s', 'sub_dual', G.sub_dual)}<label class="field">Dual band filter<input data-k="dual_name" value="${esc(G.dual_name)}" maxlength="40"></label>${N('Filter width, nm', 'dual_bw', G.dual_bw)}${N('Gust limit, km/h', 'gust_limit', G.gust_limit)}</div></section>
-  <button class="btn main" style="width:100%">Save settings</button></form><p class="note" style="color:var(--faint);margin-top:26px;font-size:13.5px">Weather from Open-Meteo and 7Timer. Images from the Digitized Sky Survey via CDS. Catalog positions from OpenNGC (CC BY-SA 4.0) and Stellarium. Star map from d3-celestial.</p></div>`;
-  const read = () => { $$('[data-i]').forEach(b => $$('[data-k]', b).forEach(i => s.sites[b.dataset.i][i.dataset.k] = i.type === 'number' ? (i.value === '' ? null : +i.value) : i.value)); $$('[data-gear] [data-k]').forEach(i => G[i.dataset.k] = i.type === 'number' ? +i.value : i.value); };
-  const save = async () => { await api('api/settings', 'PUT', s); await load(); renderSites(); };
-  const again = async m => { try { await save(); toast(m); renderSettings(); } catch (e) { toast(e.message); } };
-  $('#setf').onsubmit = e => { e.preventDefault(); read(); again('Settings saved'); };
-  $('#add').onclick = () => { read(); let n = s.sites.length + 1; while (s.sites.some(x => x.id === `site-${n}`)) n++; s.sites.push({ ...s.sites[0], id: `site-${n}`, name: `New site ${n}`, horizon: [] }); again('Site added. Set its position and sky brightness'); };
-  $$('[data-rm]').forEach(b => b.onclick = () => { if (b.textContent !== 'Confirm remove') { b.textContent = 'Confirm remove'; return; } read(); const [x] = s.sites.splice(+b.dataset.rm, 1); if (s.active_site === x.id) s.active_site = s.sites[0].id; if (S.site === x.id) { S.site = s.sites[0].id; store.set('site', S.site); } again('Site removed'); });
-  $$('[data-here]').forEach(b => b.onclick = () => { if (!navigator.geolocation || !isSecureContext) return toast('Location needs an HTTPS address'); navigator.geolocation.getCurrentPosition(p => { const bx = b.closest('[data-i]'); $('[data-k=lat]', bx).value = p.coords.latitude.toFixed(4); $('[data-k=lon]', bx).value = p.coords.longitude.toFixed(4); if (p.coords.altitude != null) $('[data-k=elev]', bx).value = Math.round(p.coords.altitude); toast('Position filled in. Save to keep it'); }, () => toast('Location was not available')); });
-  $$('[data-hz]').forEach(c => horizon(c, s.sites[c.dataset.hz], $(`[data-clear="${c.dataset.hz}"]`)));
+  const N = (l, k, v) => `<label class="field">${l}<input type="number" step="any" data-k="${k}" value="${v ?? ''}" required></label>`, G = s.gear;
+  view.innerHTML = `<div class="page"><h1>Settings</h1><p>Every estimate comes from these numbers.</p>
+  <section class="block"><h2>Sites</h2><div id="sitelist"></div></section>
+  <section class="block"><h2>Gear</h2><form id="setf"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px"><label class="field wide">Name<input data-k="name" value="${esc(G.name)}" maxlength="80"></label>
+  ${N('Aperture, mm', 'aperture', G.aperture)}${N('Focal length, mm', 'focal', G.focal)}${N('Pixel size, µm', 'pixel', G.pixel)}${N('Pixels wide', 'px_w', G.px_w)}${N('Pixels high', 'px_h', G.px_h)}${N('Read noise, e', 'read_noise', G.read_noise)}${N('Sub length without filter, s', 'sub_broadband', G.sub_broadband)}${N('Sub length with filter, s', 'sub_dual', G.sub_dual)}<label class="field">Dual band filter<input data-k="dual_name" value="${esc(G.dual_name)}" maxlength="40"></label>${N('Filter width, nm', 'dual_bw', G.dual_bw)}${N('Gust limit, km/h', 'gust_limit', G.gust_limit)}</div>
+  <button class="btn main" style="width:100%;margin-top:18px">Save gear</button></form></section><p class="note" style="color:var(--faint);font-size:13.5px">Weather from Open-Meteo and 7Timer. Images from the Digitized Sky Survey via CDS. Maps from OpenStreetMap contributors. Catalog positions from OpenNGC (CC BY-SA 4.0) and Stellarium. Star map from d3-celestial.</p></div>`;
+  siteList(siteCtx, $('#sitelist'), s, addSite);
+  $('#setf').onsubmit = async e => { e.preventDefault(); try { const now = await api('api/settings'); $$('#setf [data-k]').forEach(i => now.gear[i.dataset.k] = i.type === 'number' ? +i.value : i.value); await api('api/settings', 'PUT', now); await siteCtx.saved('Gear saved'); } catch (x) { toast(x.message); } };
 }
-function horizon(c, site, clear) {
-  const n = 36, pts = [...(site.horizon || [])].sort((a, b) => a[0] - b[0]);
-  const v = Array.from({ length: n + 1 }, (_, i) => { const az = i * 10; if (!pts.length) return 0; let j = pts.findIndex(p => p[0] >= az); if (j === 0) return pts[0][1]; if (j < 0) return pts.at(-1)[1]; const [a, b] = [pts[j - 1], pts[j]]; return a[1] + (b[1] - a[1]) * (az - a[0]) / (b[0] - a[0]); });
-  const put = () => { site.horizon = v.some(x => x > 0) ? v.slice(0, n).map((h, i) => [i * 10, Math.round(h)]) : []; };
-  const draw = () => { const w = c.clientWidth, h = c.clientHeight, r = devicePixelRatio || 1; c.width = w * r; c.height = h * r; const g = c.getContext('2d'); g.scale(r, r); g.font = '12px "Instrument Sans"'; g.fillStyle = '#73829a'; g.strokeStyle = '#26344a'; for (const a of [20, 40, 60]) { const y = h - 20 - a / 70 * (h - 28); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.fillText(a + '°', 6, y - 4); } g.fillStyle = '#4a617f'; g.beginPath(); g.moveTo(0, h - 20); v.forEach((a, i) => g.lineTo(i / n * w, h - 20 - a / 70 * (h - 28))); g.lineTo(w, h - 20); g.fill(); g.fillStyle = '#9aa8b8'; g.textAlign = 'center'; ['N', 'E', 'S', 'W', 'N'].forEach((l, i) => g.fillText(l, Math.min(w - 8, Math.max(8, i / 4 * w)), h - 5)); };
-  let last = null;
-  const at = e => { const r = c.getBoundingClientRect(), i = Math.max(0, Math.min(n, Math.round((e.clientX - r.left) / r.width * n))), a = Math.max(0, Math.min(70, (r.height - 20 - (e.clientY - r.top)) / (r.height - 28) * 70)); const from = last ?? i, fa = last == null ? a : v[last]; for (let k = Math.min(from, i); k <= Math.max(from, i); k++) v[k] = from === i ? a : fa + (a - fa) * (k - from) / (i - from); if (i === 0 || i === n) v[0] = v[n] = a; last = i; put(); draw(); };
-  c.onpointerdown = e => { c.setPointerCapture(e.pointerId); last = null; at(e); c.onpointermove = at; }; c.onpointerup = c.onpointercancel = () => c.onpointermove = null;
-  clear.onclick = () => { v.fill(0); put(); draw(); }; draw();
-}
-
 /* Shell */
 async function load() { const r = await api(`api/tonight${S.site ? `?site=${encodeURIComponent(S.site)}` : ''}`).catch(e => { if (e.status === 404 && S.site) { S.site = null; return api('api/tonight'); } throw e; }); S.data = r; S.site = r.site.id; S.loaded = Date.now(); renderSites(); }
-function renderSites() { $('#sites').innerHTML = S.data.sites.map(s => `<button data-s="${s.id}" aria-pressed="${s.id === S.site}">${esc(s.name.split(' (')[0].replace(/^(.*) backyard$/i, 'Backyard'))}</button>`).join(''); }
-$('#sites').onclick = async e => { const b = e.target.closest('button'); if (!b || b.dataset.s === S.site) return; const old = S.site; $$('#sites button').forEach(x => x.setAttribute('aria-pressed', x === b)); S.site = b.dataset.s; closeSheet(); try { await load(); store.set('site', S.site); await swap(() => VIEWS[S.tab]()); } catch (x) { S.site = old; renderSites(); toast(x.message); } };
-const VIEWS = { tonight: renderTonight, outlook: renderOutlook, log: renderLog, settings: renderSettings };
+/* Site switcher */
+const shortName = n => n.split(' (')[0];
+function renderSites() { $('#site-now').textContent = shortName(S.data.site.name); $('#site-btn').hidden = false; }
+function closeMenu(refocus) { const m = $('#site-menu'); if (m.hidden) return; m.hidden = true; $('#site-btn').setAttribute('aria-expanded', false); if (refocus) $('#site-btn').focus(); }
+async function openMenu() {
+  const m = $('#site-menu');
+  const draw = c => { m.innerHTML = `<div class="opts">${S.data.sites.map(s => { const r = c?.sites.find(x => x.id === s.id), v = r?.verdict; return `<button data-s="${s.id}" aria-current="${s.id === S.site}"><i class="state ${v?.status || ''}"></i><span><b>${esc(s.name)}</b><small class="num">Bortle ${s.bortle}${v ? `, ${esc(v.title.toLowerCase())}${v.clear_hours != null ? `, ${H(v.clear_hours)} clear` : ''}` : c === null ? '' : ', checking tonight'}</small></span></button>`; }).join('')}</div><div class="foot"><a class="btn" href="#compare">Compare sites</a><button class="btn" data-new>Add site</button></div>`; };
+  draw(); m.hidden = false; $('#site-btn').setAttribute('aria-expanded', true); $('[aria-current=true]', m)?.focus({ preventScroll: true });
+  let c = null; try { c = await compare(); } catch {}
+  if (!m.hidden) { const f = document.activeElement?.dataset?.s; draw(c); if (f) $(`[data-s="${f}"]`, m)?.focus({ preventScroll: true }); }
+}
+$('#site-btn').onclick = () => $('#site-menu').hidden ? openMenu() : closeMenu();
+$('#site-menu').onclick = async e => { if (e.target.closest('[data-new]')) return addSite(); if (e.target.closest('a')) return closeMenu(); const b = e.target.closest('[data-s]'); if (b) { closeMenu(true); if (await useSite(b.dataset.s)) await swap(VIEWS[S.tab]); } };
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.site-pick')) closeMenu(); });
+addEventListener('keydown', e => { const m = $('#site-menu'); if (m.hidden) return; if (e.key === 'Escape') closeMenu(true); const l = $$('button,a', m), i = l.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); l.at((i + d + l.length) % l.length).focus(); } });
+async function useSite(id) { if (id === S.site) return true; const old = S.site; S.site = id; $('#site-now').textContent = shortName(S.data.sites.find(x => x.id === id)?.name || ''); try { await load(); store.set('site', S.site); return true; } catch (x) { S.site = old; renderSites(); toast(x.message); return false; } }
+const VIEWS = { tonight: renderTonight, outlook: renderOutlook, log: renderLog, settings: renderSettings, compare: renderCompare };
 const spinner = '<div class="loading"><div><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" class="b-ring"/><circle cx="16" cy="3" r="2" class="b-dot"/></svg>Working out tonight</div></div>';
 async function swap(fn) { view.style.transition = 'none'; await fn(); if (!calm) view.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,.9,.28,1)' }); }
 async function route() {
-  const tab = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'tonight'; if (tab === S.tab) return; S.tab = tab; closeSheet(); play(false);
+  const tab = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'tonight'; if (tab === S.tab) return; S.tab = tab; closeSheet(true); closeMenu(); play(false);
   if (tab !== 'tonight') { S.dome?.destroy(); S.dome = null; }
   $$('.tabs a').forEach(a => { const on = a.hash === '#' + tab; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   if (!S.data) view.innerHTML = spinner; view.scrollTop = 0;
@@ -284,6 +303,6 @@ addEventListener('hashchange', route);
 const setRed = on => { document.documentElement.classList.toggle('redmode', on); $('#red').setAttribute('aria-pressed', on); $('meta[name=theme-color]').content = on ? '#000000' : '#06090f'; store.set('red', on ? '1' : ''); };
 $('#red').onclick = () => setRed($('#red').getAttribute('aria-pressed') !== 'true'); setRed(!!store.get('red'));
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && S.data && Date.now() - S.loaded > 15 * 60e3 && !openId && S.tab === 'tonight') { try { await load(); renderTonight(); } catch {} } });
-let rw = innerWidth; addEventListener('resize', () => { if (innerWidth === rw) return; rw = innerWidth; if (openId) drawAlt(S.data.targets.find(t => t.id === openId)); });
+let rw = innerWidth; addEventListener('resize', () => { if (innerWidth === rw) return; rw = innerWidth; const t = openId && S.data.targets.find(t => t.id === openId); if (t) drawAlt(t); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 route();

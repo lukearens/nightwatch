@@ -1,12 +1,12 @@
 from __future__ import annotations
-import asyncio, copy, json, logging, os, sqlite3, time
+import asyncio, copy, json, logging, math, os, sqlite3, time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -57,7 +57,7 @@ async def refresher():
     while True:
         try:
             s = load_settings()
-            for site in s["sites"]:
+            for site in engine.live_sites(s):
                 await weather.get(site, DATA, app.state.http)
         except Exception: log.exception("background refresh failed")
         await asyncio.sleep(1800)
@@ -97,6 +97,9 @@ class Site(BaseModel):
     glow_az: Optional[float] = Field(None, ge=0, le=360)
     glow: float = Field(0, ge=0, le=10)
     horizon: list[tuple[float, float]] = Field(default_factory=list, max_length=72)
+    drive_min: Optional[int] = Field(None, ge=0, le=1440)
+    notes: str = Field("", max_length=1000)
+    archived: bool = False
     @field_validator("tz")
     @classmethod
     def known_zone(cls, v):
@@ -120,7 +123,7 @@ class Gear(BaseModel):
 
 class Settings(BaseModel):
     active_site: str
-    sites: list[Site] = Field(min_length=1, max_length=12)
+    sites: list[Site] = Field(min_length=1, max_length=30)
     gear: Gear
 
 class Entry(BaseModel):
@@ -136,9 +139,10 @@ class Flag(BaseModel):
 
 def pick_site(s, site_id):
     want = site_id or s["active_site"]
-    found = next((x for x in s["sites"] if x["id"] == want), None)
+    live = engine.live_sites(s)
+    found = next((x for x in live if x["id"] == want), None)
     if not found and site_id: raise HTTPException(404, "Unknown site")
-    return found or s["sites"][0]
+    return found or live[0]
 
 def history():
     logged = {r["target"]: r["h"] for r in query("SELECT target, SUM(hours) h FROM log GROUP BY target")}
@@ -161,7 +165,7 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
     a, b = ev["sunset"], ev["sunrise"]
     hours = [h for h in wx["hours"] if a and b and a - 3600 <= h["t"] <= b + 3600]
     sky = [h for h in wx["sky"] if a and b and a - 5400 <= h["t"] <= b + 5400]
-    return {"day": d.isoformat(), "site": st, "sites": [{"id": x["id"], "name": x["name"]} for x in s["sites"]],
+    return {"day": d.isoformat(), "site": st, "sites": [{"id": x["id"], "name": x["name"], "bortle": x["bortle"]} for x in engine.live_sites(s)],
             "optics": engine.optics(s["gear"]), "gear": s["gear"], "events": ev,
             "verdict": verdict,
             "weather": {"hours": hours, "sky": sky, "fetched": wx["fetched"], "source": wx.get("source")},
@@ -198,6 +202,54 @@ async def outlook(site: Optional[str] = None):
         return out
     return {"site": st, "gear": s["gear"], "nights": await asyncio.to_thread(work)}
 
+@app.get("/api/compare")
+async def compare(day: Optional[date] = None):
+    """Rank every site for one night. The first site in the list is the yardstick."""
+    s = load_settings()
+    live = engine.live_sites(s)
+    d = day or engine.night_of(datetime.now(timezone.utc), live[0]["tz"])
+    wxs = await asyncio.gather(*(weather.get(x, DATA, app.state.http) for x in live))
+    logged, flags = history()
+    def work():
+        rows, base = [], None
+        for x, wx in zip(live, wxs):
+            res = engine.evaluate(s, x, d, wx, logged, flags)
+            base = base or res
+            ev = engine.events(engine.site_night(x, d))
+            v = weather.verdict(wx, ev, s["gear"]["gust_limit"])
+            hours = v.get("clear_hours")
+            known = hours is not None
+            if not known: hours = ev["dark_hours"]
+            gain = engine.speed_gain(res, base)
+            best = next((r for r in res if r["flag"] not in ("hidden", "done") and r["score"] > 0), None)
+            rows.append({"id": x["id"], "name": x["name"], "bortle": x["bortle"], "sqm": x["sqm"], "tz": x["tz"],
+                         "drive_min": x.get("drive_min"), "notes": x.get("notes", ""), "verdict": v, "events": ev,
+                         "hours": hours, "known": known, "gain": gain, "worth": round(hours * (gain["all"] or 0), 1),
+                         "best": {k: best[k] for k in ("id", "name", "dual", "score")} if best else None})
+        return rows
+    rows = await asyncio.to_thread(work)
+    base = rows[0]["id"]
+    return {"day": d.isoformat(), "base": base, "sites": sorted(rows, key=lambda r: (-r["worth"], r["drive_min"] or 0))}
+
+@app.get("/api/locate")
+async def locate(lat: float = Query(ge=-89, le=89), lon: float = Query(ge=-180, le=180)):
+    """Elevation and time zone for a point, borrowed from the nearest site if the lookup fails."""
+    try:
+        r = await app.state.http.get("https://api.open-meteo.com/v1/forecast", params={
+            "latitude": lat, "longitude": lon, "hourly": "temperature_2m", "forecast_days": 1, "timezone": "auto"})
+        r.raise_for_status()
+        js = r.json()
+        ZoneInfo(js["timezone"])
+        return {"elev": round(float(js["elevation"])), "tz": js["timezone"], "source": "lookup"}
+    except Exception as e:
+        log.warning("location lookup failed: %s", repr(e)[:160])
+    def km(x):
+        a = math.sin(math.radians(lat - x["lat"]) / 2) ** 2 + math.cos(math.radians(lat)) * math.cos(math.radians(x["lat"])) * math.sin(math.radians(lon - x["lon"]) / 2) ** 2
+        return 12742 * math.asin(min(1, math.sqrt(a)))
+    near = min(load_settings()["sites"], key=km)
+    if km(near) > 400: return {"elev": None, "tz": None, "source": "none"}
+    return {"elev": near["elev"], "tz": near["tz"], "source": "nearby", "from": near["name"]}
+
 @app.get("/api/settings")
 def get_settings(): return load_settings()
 
@@ -205,7 +257,9 @@ def get_settings(): return load_settings()
 def put_settings(body: Settings):
     ids = [x.id for x in body.sites]
     if len(set(ids)) != len(ids): raise HTTPException(422, "Two sites share an id")
-    if body.active_site not in ids: raise HTTPException(422, "The active site does not exist")
+    live = [x.id for x in body.sites if not x.archived]
+    if not live: raise HTTPException(422, "Keep at least one site that is not archived")
+    if body.active_site not in live: body.active_site = live[0]
     query("INSERT INTO settings(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", body.model_dump_json())
     return load_settings()
 

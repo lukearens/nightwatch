@@ -118,6 +118,30 @@ def test_api(client):
     assert client.put("/api/settings", json=s, headers=W).json()["sites"][0]["horizon"] == [[0, 10], [180, 30]]
     s["sites"][0]["tz"] = "Mars/Base"; assert client.put("/api/settings", json=s, headers=W).status_code == 422
 
+def test_compare_and_archive(client):
+    s = client.get("/api/settings").json()
+    s["sites"].append({**s["sites"][1], "id": "far", "name": "Far", "sqm": 21.9, "drive_min": 90})
+    assert client.put("/api/settings", json=s, headers=W).status_code == 200
+    r = client.get("/api/compare?day=2027-01-07").json(); rows = {x["id"]: x for x in r["sites"]}
+    assert r["base"] == "home" and rows["home"]["gain"]["all"] == 1
+    assert rows["far"]["gain"]["broad"] > rows["dark"]["gain"]["broad"] > 3
+    assert [x["worth"] for x in r["sites"]] == sorted((x["worth"] for x in r["sites"]), reverse=True)
+    s["sites"][2]["archived"] = True; s["active_site"] = "far"
+    assert client.put("/api/settings", json=s, headers=W).json()["active_site"] == "home"
+    assert client.get("/api/tonight?site=far").status_code == 404
+    assert len(client.get("/api/compare").json()["sites"]) == 2
+    for x in s["sites"]: x["archived"] = True
+    assert client.put("/api/settings", json=s, headers=W).status_code == 422
+
+def test_locate(client):
+    near = client.get("/api/locate?lat=43.2&lon=-97.2").json()       # mock has no zone, so it borrows
+    assert near["source"] == "nearby" and near["tz"] == "America/Chicago"
+    assert client.get("/api/locate?lat=-30&lon=-70").json()["tz"] is None
+    METEO.update(timezone="America/Denver", elevation=1604.4)
+    try: assert client.get("/api/locate?lat=43.9&lon=-103.4").json() == {"elev": 1604, "tz": "America/Denver", "source": "lookup"}
+    finally: del METEO["timezone"], METEO["elevation"]
+    assert client.get("/api/locate?lat=95&lon=0").status_code == 422
+
 def test_images_are_cached(client):
     for _ in range(2): assert client.get("/api/img/m42?view=frame").content.startswith(b"\xff\xd8")
     assert client.calls.count("alasky.cds.unistra.fr") == 1

@@ -35,9 +35,11 @@ DEFAULTS = {
     "active_site": "home",
     "sites": [
         {"id": "home", "name": "Sioux Falls backyard", "lat": 43.5446, "lon": -96.7311, "elev": 440,
-         "tz": "America/Chicago", "sqm": 18.0, "bortle": 8, "min_alt": 30, "glow_az": None, "glow": 0, "horizon": []},
+         "tz": "America/Chicago", "sqm": 18.0, "bortle": 8, "min_alt": 30, "glow_az": None, "glow": 0, "horizon": [],
+         "drive_min": 0, "notes": "", "archived": False},
         {"id": "dark", "name": "Dark site (SW of city)", "lat": 43.36, "lon": -97.05, "elev": 440,
-         "tz": "America/Chicago", "sqm": 21.2, "bortle": 4, "min_alt": 25, "glow_az": 50, "glow": 3, "horizon": []},
+         "tz": "America/Chicago", "sqm": 21.2, "bortle": 4, "min_alt": 25, "glow_az": 50, "glow": 3, "horizon": [],
+         "drive_min": None, "notes": "Power available", "archived": False},
     ],
     "gear": {"name": "Apertura 75Q + ASI2600MC Air", "aperture": 75, "focal": 405, "pixel": 3.76,
              "px_w": 6248, "px_h": 4176, "read_noise": 1.5, "sub_broadband": 120, "sub_dual": 300,
@@ -48,6 +50,9 @@ def optics(g):
     scale = 206.265 * g["pixel"] / g["focal"]
     return {"scale": scale, "fov_w": g["px_w"] * scale / 60, "fov_h": g["px_h"] * scale / 60,
             "f_ratio": g["focal"] / g["aperture"]}
+
+def live_sites(settings):
+    return [s for s in settings["sites"] if not s.get("archived")]
 
 def altaz(ra, dec, lst, lat):
     """Degrees in, degrees out. lst has shape (T,), ra/dec shape (N,)."""
@@ -189,7 +194,12 @@ def framing(t, gear):
     return {"fill": round(fill, 3), "score": score, "panels": [px, py], "mosaic": px * py > 1}
 
 def _reference_hours(gear, site):
+    return _reference(json.dumps(gear, sort_keys=True), site["lat"], site["sqm"])
+
+@lru_cache(maxsize=128)
+def _reference(gear_json, lat, sqm):
     """Hours to goal at 60 degrees altitude with no Moon, for comparing sites."""
+    gear, site = json.loads(gear_json), {"lat": lat, "sqm": sqm}
     n = len(TARGETS)
     peak = np.minimum(90 - np.abs(site["lat"] - DEC), 60)
     alt = np.maximum(peak, 10)[:, None]
@@ -237,7 +247,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
     # Let the forecast steer the ranking unless the whole night is a washout
     steer = clear is not None and float((clear * (ng["sun"] < -14)).sum() * dt) >= 1.5
     later = altaz(*_precess(RA, DEC, ng["jyear"]), ng["lst"] + 29.6, site["lat"])[0] >= site["min_alt"]
-    refs = {s["id"]: _reference_hours(gear, s) for s in settings["sites"]}
+    refs = {s["id"]: _reference_hours(gear, s) for s in live_sites(settings) + ([site] if site.get("archived") else [])}
     results = []
     for i, t in enumerate(TARGETS):
         d = is_dual(t)
@@ -247,6 +257,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
         rate = dual[i] if d else broad[i]
         ideal = float(((dual0 if d else b0)[i] * use).sum())
         moon_eff = float((rate * use).sum()) / ideal if ideal > 0 else 1.0
+        speed = float(rate[use].mean()) if use.any() else 0.0   # before the floor, for comparing sites
         rate = np.minimum(rate, 1 / floor_hours(t))
         frac = float((rate * use).sum() * dt)
         need = hours / frac if frac > 0 else None
@@ -275,7 +286,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
             "need": round(need, 1) if need else None, "progress": round(frac, 3),
             "filter": gear["dual_name"] if d else "No filter", "dual": d,
             "need_ha": _need(rha[i], use), "need_o3": _need(ro3[i], use) if t["o3"] >= 0.12 * t["ha"] else None,
-            "moon_eff": round(moon_eff, 2),
+            "moon_eff": round(moon_eff, 2), "speed": round(speed, 5),
             "start": float(ng["unix"][best[0]]) if best else None,
             "end": float(ng["unix"][best[1]] + STEP_MIN * 60) if best else None,
             "peak_alt": round(float(alt[i][peak])), "peak_t": float(ng["unix"][peak]),
@@ -306,10 +317,11 @@ def reasons(r, site, settings, illum):
         ha_led = r["dual"] and r["o3"] < 0.5 * r["ha"]
         out.append("Ha holds up in moonlight" if ha_led and r["moon_eff"] > 0.35 else
                    "moonlight slows the OIII" if r["dual"] and not ha_led else "moonlight slows this one")
-    others = [s for s in settings["sites"] if s["id"] != site["id"]]
-    for s in others:
+    others = [s for s in live_sites(settings) if s["id"] != site["id"]]
+    if others:
+        s = min(others, key=lambda x: r["ref_hours"][x["id"]])
         gain = r["ref_hours"][site["id"]] / r["ref_hours"][s["id"]]
-        if gain >= 3: out.append(f"{gain:.0f}x faster at {s['name'].split(' (')[0]}"); break
+        if gain >= 3: out.append(f"{gain:.0f}x faster at {s['name'].split(' (')[0]}")
     if r["season"] == "rising": out.append("better next month")
     return out[:3]
 
@@ -370,3 +382,10 @@ def months(site, idx, year):
         ok = (ng["alt"][idx] >= horizon_alt(site, ng["az"][idx])) & dark_mask(ng, dual)
         out.append(round(float(ok.sum() * ng["step_h"]), 1))
     return out
+
+def speed_gain(results, base):
+    """How much faster this site gathers signal than the base site tonight, as medians over good targets."""
+    ref = {r["id"]: r["speed"] for r in base if r["hours"] >= 1}
+    pairs = [(r["dual"], r["speed"] / ref[r["id"]]) for r in results if r["hours"] >= 1 and ref.get(r["id"])]
+    med = lambda v: round(float(np.median(v[:12])), 2) if v else None
+    return {"all": med([g for _, g in pairs]), "dual": med([g for d, g in pairs if d]), "broad": med([g for d, g in pairs if not d])}
