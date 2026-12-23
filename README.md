@@ -1,1 +1,26 @@
-# nightwatch
+# Nightlist
+
+Suggests what to photograph tonight from your gear, sky, Moon, horizon and forecast.
+
+## Install on a Synology NAS
+1. In File Station, create `docker/nightlist` and extract this folder's contents there, so `compose.yaml` sits directly inside it.
+2. Create an empty `data` folder next to `compose.yaml`.
+3. In Container Manager, open Project, then Create. Pick that folder and use the existing `compose.yaml`. The first build takes a few minutes.
+4. Open `http://NAS-ADDRESS:8474`.
+5. In your reverse proxy, add a host that points to `http://localhost:8474`. HTTPS is needed for offline use, "Use my location" and copying coordinates.
+
+There is no login. Keep it on your LAN or VPN, or put access control in front of it. Everything you enter lives in `data/`, so back that folder up.
+
+To update, replace the files (keep `data/`), then in Container Manager choose the project, Action, Build.
+
+## How the numbers work
+For every 10 minutes of the night, the app estimates signal and sky background for each target, including moonlight, height and light pollution. "Hours to goal" is the time to reach a signal to noise ratio of 20 in 4x4 pixel blocks. Emission line strengths and dust brightness in `tools/curated.txt` are hand estimates, so treat hours as good to about a factor of two. Tune `SNR_GOAL` in `app/engine.py` if your results differ.
+
+## Changing the target list
+Edit `tools/curated.txt`, then run `tools/build_catalog.py` with OpenNGC's `NGC.csv` and `addendum.csv` and Stellarium's `catalog.txt`.
+
+## Tests
+`pip install -r requirements.txt pytest && python -m pytest`
+
+## Credits
+Positions and sizes from OpenNGC (CC BY-SA 4.0) and Stellarium. Stars from d3-celestial (BSD). Font Instrument Sans (OFL). Survey images: DSS via CDS hips2fits. Weather: Open-Meteo and 7Timer.

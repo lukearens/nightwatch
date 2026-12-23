@@ -1,0 +1,6 @@
+fastapi==0.115.*
+uvicorn==0.34.*
+httpx==0.28.*
+numpy>=2,<3
+astropy>=7,<9
+tzdata

@@ -1,0 +1,124 @@
+import copy, json, os, tempfile
+os.environ["DATA_DIR"] = tempfile.mkdtemp()
+from datetime import date, datetime, timezone
+import httpx, numpy as np, pytest
+from fastapi.testclient import TestClient
+from app import engine as e, main, weather
+HOME, DARK = e.DEFAULTS["sites"]
+W = {"x-nightlist": "1"}
+
+def by(res): return {r["id"]: r for r in res}
+
+def test_geometry_against_known_values():
+    ng = e.site_night(HOME, date(2026, 12, 23)); ev = e.events(ng)
+    assert ev["illum"] > .98                                   # full Moon 24 Dec 2026 UTC
+    sunset = datetime.fromtimestamp(ev["sunset"], timezone.utc)
+    assert (sunset.hour, sunset.minute // 10) == (22, 5)       # about 4:54 pm CST
+    i = e.BY_ID["m42"]
+    assert ng["alt"][i].max() == pytest.approx(90 - 43.5446 - 5.38, abs=.3)
+
+def test_altaz_matches_astropy():
+    import astropy.units as u
+    from astropy.coordinates import AltAz, EarthLocation, SkyCoord
+    from astropy.time import Time
+    ng = e.site_night(HOME, date(2027, 3, 10)); k = 60
+    fr = AltAz(obstime=Time(ng["unix"][k], format="unix"), location=EarthLocation(lat=HOME["lat"]*u.deg, lon=HOME["lon"]*u.deg))
+    c = SkyCoord(e.RA*u.deg, e.DEC*u.deg).transform_to(fr)
+    assert np.abs(c.alt.deg - ng["alt"][:, k]).max() < .05
+
+def test_moon_and_site_effects():
+    full, new = (by(e.evaluate(e.DEFAULTS, HOME, d)) for d in (date(2026, 12, 23), date(2027, 1, 7)))
+    dark = by(e.evaluate(e.DEFAULTS, DARK, date(2027, 1, 7)))
+    assert full["ngc7023"]["moon_eff"] < .8 and new["ngc7023"]["moon_eff"] > .99
+    r = new["ldn1235"]["ref_hours"]
+    assert r["home"] > 8 * r["dark"]
+    assert dark["m33"]["need"] < new["m33"]["need"]
+
+def test_night_rollover():
+    f = lambda h, d=23: e.night_of(datetime(2026, 12, d, h, tzinfo=timezone.utc), "America/Chicago")
+    assert f(16) == date(2026, 12, 23)      # 10 am looks ahead to tonight
+    assert f(8, 24) == date(2026, 12, 23)   # 2 am is still the same night
+
+def test_optics_and_mosaic():
+    o = e.optics(e.DEFAULTS["gear"])
+    assert o["scale"] == pytest.approx(1.915, abs=.01) and o["fov_w"] / 60 == pytest.approx(3.32, abs=.02)
+    assert not e.framing({"w": 60, "h": 190}, e.DEFAULTS["gear"])["mosaic"]
+    assert e.framing({"w": 200, "h": 180}, e.DEFAULTS["gear"])["panels"] == [1, 2]
+
+def test_horizon_blocks():
+    s = copy.deepcopy(HOME); s["horizon"] = [[0, 0], [90, 0], [135, 70], [225, 70], [270, 0]]
+    d = date(2027, 1, 7)
+    assert by(e.evaluate(e.DEFAULTS, s, d))["m42"]["hours"] < by(e.evaluate(e.DEFAULTS, HOME, d))["m42"]["hours"]
+
+@pytest.mark.parametrize("day", [date(2026, 6, 21), date(2027, 3, 14), date(2026, 11, 1)])
+def test_every_night_evaluates(day):
+    for s in (HOME, {**HOME, "lat": 69.6, "lon": 18.9, "tz": "Europe/Oslo"}):
+        ng = e.site_night(s, day); res = e.evaluate({**e.DEFAULTS, "sites": [s]}, s, day)
+        json.dumps([res, e.events(ng), e.sequence(res, ng)], allow_nan=False)
+
+def hours(a, b, cloud, **k):
+    return [{"t": t, "cloud": cloud(t), "temp": 0, "dew": -8, "wind": 5, "gust": 10, "precip": 0} | k for t in range(int(a) // 3600 * 3600, int(b) + 3600, 3600)]
+
+def test_verdicts():
+    ev = e.events(e.site_night(HOME, date(2027, 1, 7))); a, b = ev["dark_start"], ev["dark_end"]
+    v = lambda *x, **k: weather.verdict({"hours": hours(a, b, *x, **k)}, ev, 35)["status"]
+    assert v(lambda t: 0) == "go" and v(lambda t: 100) == "no" and v(lambda t: 0, gust=60) == "no"
+    assert v(lambda t: 0 if t < a + 3 * 3600 else 100) == "maybe"
+    assert weather.verdict({"hours": []}, ev, 35)["status"] == "unknown"
+
+def test_forecast_steers_the_plan():
+    d = date(2026, 12, 23); ng = e.site_night(HOME, d); ev = e.events(ng)
+    wx = {"hours": hours(ev["sunset"] - 9e3, ev["sunrise"] + 9e3, lambda t: 0 if t > ev["dark_end"] - 4 * 3600 else 100)}
+    res = e.evaluate(e.DEFAULTS, HOME, d, wx); block = weather.verdict(wx, ev, 35)["block"]
+    assert by(res)["m42"]["score"] < by(res)["m81"]["score"]
+    seq = e.sequence(res, ng, block)
+    assert seq and all(s["start"] >= block[0] - 1800 for s in seq)
+
+METEO = {"hourly": {"time": [1798070400 + 3600 * i for i in range(48)], **{k: [10] * 48 for k in weather.FIELDS}}}
+SEVEN = {"init": "2026122312", "dataseries": [{"timepoint": 3, "seeing": 4, "transparency": -9999}]}
+
+def test_weather_parsing():
+    assert len(weather.parse_open_meteo(METEO)) == 48
+    r = weather.parse_7timer(SEVEN)[0]
+    assert r["seeing"] == 4 and r["transparency"] is None and r["t"] == datetime(2026, 12, 23, 15, tzinfo=timezone.utc).timestamp()
+
+def test_backup_forecast():
+    step = lambda p, c: {"timepoint": p, "cloudcover": c, "temp2m": -5, "rh2m": 12, "wind10m": {"speed": 2}}
+    r = weather.backup_hours({"init": "2026122312", "dataseries": [step(3, 1), step(6, 9), step(9, 9), {"timepoint": 12, "cloudcover": -9999}]})
+    assert len(r) == 6 and r[0]["cloud"] == 3 and r[3]["cloud"] == 97 and -8.5 < r[0]["dew"] < -7
+
+@pytest.fixture
+def client(monkeypatch):
+    calls = []
+    def handler(req):
+        calls.append(req.url.host)
+        if "open-meteo" in req.url.host: return httpx.Response(200, json=METEO)
+        if "7timer" in req.url.host: return httpx.Response(500)
+        return httpx.Response(200, content=b"\xff\xd8jpeg")
+    real = httpx.AsyncClient
+    monkeypatch.setattr(main.httpx, "AsyncClient", lambda **k: real(transport=httpx.MockTransport(handler)))
+    with TestClient(main.app) as c: c.calls = calls; yield c
+
+def test_api(client):
+    d = client.get("/api/tonight?day=2026-12-23").json()
+    assert d["targets"] and d["weather"]["hours"] and not d["weather"]["sky"]      # one service down is fine
+    assert client.get("/api/tonight?site=nope").status_code == 404
+    assert len(client.get("/api/outlook").json()["nights"]) == 10
+    assert len(client.get("/api/target/m31/months").json()["months"]) == 12
+    entry = {"target": "m31", "day": "2026-12-23", "filter": "No filter", "hours": 2.5, "site": "x"}
+    assert client.post("/api/log", json=entry).status_code == 403
+    assert client.post("/api/log", json=entry, headers=W).status_code == 201
+    assert client.post("/api/log", json={**entry, "hours": -1}, headers=W).status_code == 422
+    assert by(client.get("/api/tonight").json()["targets"])["m31"]["logged"] == 2.5
+    client.delete(f"/api/log/{client.get('/api/log').json()[0]['id']}", headers=W)
+    assert client.get("/api/log").json() == []
+    client.put("/api/target/m31/flag", json={"flag": "done"}, headers=W)
+    assert by(client.get("/api/tonight").json()["targets"])["m31"]["flag"] == "done"
+    s = client.get("/api/settings").json(); s["sites"][0]["horizon"] = [[0, 10], [180, 30]]
+    assert client.put("/api/settings", json=s, headers=W).json()["sites"][0]["horizon"] == [[0, 10], [180, 30]]
+    s["sites"][0]["tz"] = "Mars/Base"; assert client.put("/api/settings", json=s, headers=W).status_code == 422
+
+def test_images_are_cached(client):
+    for _ in range(2): assert client.get("/api/img/m42?view=frame").content.startswith(b"\xff\xd8")
+    assert client.calls.count("alasky.cds.unistra.fr") == 1
+    assert client.get("/api/img/..%2f").status_code == 404

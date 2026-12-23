@@ -1,0 +1,271 @@
+from __future__ import annotations
+import asyncio, copy, json, logging, os, sqlite3, time
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Literal, Optional
+from zoneinfo import ZoneInfo
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator
+from . import engine, weather
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+log = logging.getLogger("nightlist")
+DATA = Path(os.environ.get("DATA_DIR", "data"))
+STATIC = Path(__file__).parent / "static"
+IMG_GATE = asyncio.Semaphore(3)
+
+def db():
+    c = sqlite3.connect(DATA / "nightlist.db", timeout=10)
+    c.row_factory = sqlite3.Row
+    return c
+
+def init_db():
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / "images").mkdir(exist_ok=True)
+    c = db()
+    with c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, target TEXT NOT NULL, day TEXT NOT NULL,
+            filter TEXT NOT NULL, hours REAL NOT NULL, site TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS flags(target TEXT PRIMARY KEY, flag TEXT NOT NULL);""")
+    c.close()
+
+def query(sql, *a):
+    c = db()
+    try:
+        with c: return [dict(r) for r in c.execute(sql, a).fetchall()]
+    finally: c.close()
+
+def load_settings():
+    rows = query("SELECT body FROM settings WHERE id=1")
+    s = copy.deepcopy(engine.DEFAULTS)
+    if rows:
+        saved = json.loads(rows[0]["body"])
+        s = {**s, **saved, "gear": {**s["gear"], **saved.get("gear", {})}}
+    return s
+
+async def refresher():
+    while True:
+        try:
+            s = load_settings()
+            for site in s["sites"]:
+                await weather.get(site, DATA, app.state.http)
+        except Exception: log.exception("background refresh failed")
+        await asyncio.sleep(1800)
+
+@asynccontextmanager
+async def lifespan(app):
+    init_db()
+    app.state.http = httpx.AsyncClient(timeout=8, headers={"User-Agent": "nightlist/1.0"})
+    task = asyncio.create_task(refresher())
+    yield
+    task.cancel()
+    await app.state.http.aclose()
+
+app = FastAPI(title="Nightlist", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+@app.middleware("http")
+async def headers(request: Request, call_next):
+    # Changes must come from this page: another site cannot send this header without permission
+    if request.method not in ("GET", "HEAD") and request.headers.get("x-nightlist") != "1":
+        return JSONResponse({"detail": "Missing request header"}, 403)
+    r = await call_next(request)
+    if not request.url.path.startswith("/api/img"): r.headers["Cache-Control"] = "no-cache"
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    return r
+
+class Site(BaseModel):
+    id: str = Field(pattern=r"^[a-z0-9-]{1,40}$")
+    name: str = Field(min_length=1, max_length=60)
+    lat: float = Field(ge=-89, le=89)
+    lon: float = Field(ge=-180, le=180)
+    elev: float = Field(0, ge=-450, le=6000)
+    tz: str
+    sqm: float = Field(ge=15, le=22.2)
+    bortle: int = Field(ge=1, le=9)
+    min_alt: float = Field(25, ge=5, le=70)
+    glow_az: Optional[float] = Field(None, ge=0, le=360)
+    glow: float = Field(0, ge=0, le=10)
+    horizon: list[tuple[float, float]] = Field(default_factory=list, max_length=72)
+    @field_validator("tz")
+    @classmethod
+    def known_zone(cls, v):
+        try: ZoneInfo(v)
+        except Exception: raise ValueError("Unknown time zone")
+        return v
+
+class Gear(BaseModel):
+    name: str = Field(max_length=80)
+    aperture: float = Field(gt=5, le=2000)
+    focal: float = Field(gt=5, le=20000)
+    pixel: float = Field(gt=0.5, le=30)
+    px_w: int = Field(ge=100, le=30000)
+    px_h: int = Field(ge=100, le=30000)
+    read_noise: float = Field(ge=0, le=50)
+    sub_broadband: float = Field(ge=1, le=3600)
+    sub_dual: float = Field(ge=1, le=3600)
+    dual_name: str = Field(max_length=40)
+    dual_bw: float = Field(ge=1, le=50)
+    gust_limit: float = Field(35, ge=5, le=150)
+
+class Settings(BaseModel):
+    active_site: str
+    sites: list[Site] = Field(min_length=1, max_length=12)
+    gear: Gear
+
+class Entry(BaseModel):
+    target: str
+    day: date
+    filter: str = Field(max_length=40)
+    hours: float = Field(gt=0, le=24)
+    site: str = Field(max_length=60)
+    notes: str = Field("", max_length=1000)
+
+class Flag(BaseModel):
+    flag: Optional[Literal["favorite", "done", "hidden"]]
+
+def pick_site(s, site_id):
+    want = site_id or s["active_site"]
+    found = next((x for x in s["sites"] if x["id"] == want), None)
+    if not found and site_id: raise HTTPException(404, "Unknown site")
+    return found or s["sites"][0]
+
+def history():
+    logged = {r["target"]: r["h"] for r in query("SELECT target, SUM(hours) h FROM log GROUP BY target")}
+    return logged, {r["target"]: r["flag"] for r in query("SELECT * FROM flags")}
+
+@app.get("/api/tonight")
+async def tonight(site: Optional[str] = None, day: Optional[date] = None):
+    s = load_settings()
+    st = pick_site(s, site)
+    d = day or engine.night_of(datetime.now(timezone.utc), st["tz"])
+    wx = await weather.get(st, DATA, app.state.http)
+    logged, flags = history()
+    def work():
+        ng = engine.site_night(st, d)
+        res = engine.evaluate(s, st, d, wx, logged, flags)
+        ev = engine.events(ng)
+        v = weather.verdict(wx, ev, s["gear"]["gust_limit"])
+        return ng, res, ev, v, engine.sequence(res, ng, v.get("block"))
+    ng, res, ev, verdict, seq = await asyncio.to_thread(work)
+    a, b = ev["sunset"], ev["sunrise"]
+    hours = [h for h in wx["hours"] if a and b and a - 3600 <= h["t"] <= b + 3600]
+    sky = [h for h in wx["sky"] if a and b and a - 5400 <= h["t"] <= b + 5400]
+    return {"day": d.isoformat(), "site": st, "sites": [{"id": x["id"], "name": x["name"]} for x in s["sites"]],
+            "optics": engine.optics(s["gear"]), "gear": s["gear"], "events": ev,
+            "verdict": verdict,
+            "weather": {"hours": hours, "sky": sky, "fetched": wx["fetched"], "source": wx.get("source")},
+            "track": {"unix": [int(x) for x in ng["unix"][::3]], "sun": [round(float(x), 1) for x in ng["sun"][::3]],
+                      "moon": [round(float(x), 1) for x in ng["moon_alt"][::3]],
+                      "moon_az": [round(float(x), 1) for x in ng["moon_az"][::3]]},
+            "lst0": float(ng["lst"][0]), "t0": float(ng["unix"][0]), "sequence": seq, "targets": res}
+
+@app.get("/api/target/{tid}/months")
+async def target_months(tid: str, site: Optional[str] = None):
+    if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    st = pick_site(load_settings(), site)
+    year = datetime.now(timezone.utc).year
+    return {"months": await asyncio.to_thread(engine.months, st, engine.BY_ID[tid], year)}
+
+@app.get("/api/outlook")
+async def outlook(site: Optional[str] = None):
+    s = load_settings()
+    st = pick_site(s, site)
+    wx = await weather.get(st, DATA, app.state.http)
+    d0 = engine.night_of(datetime.now(timezone.utc), st["tz"])
+    logged, flags = history()
+    def work():
+        out = []
+        for i in range(10):
+            d = d0 + timedelta(days=i)
+            ev = engine.events(engine.site_night(st, d))
+            top = {}
+            for r in engine.evaluate(s, st, d, None, logged, flags):
+                if r["flag"] in ("hidden", "done"): continue
+                top.setdefault("dual" if r["dual"] else "broad", {k: r[k] for k in ("id", "ref", "name", "score")})
+                if len(top) == 2: break
+            out.append({"day": d.isoformat(), "events": ev, "verdict": weather.verdict(wx, ev, s["gear"]["gust_limit"]), "top": top})
+        return out
+    return {"site": st, "gear": s["gear"], "nights": await asyncio.to_thread(work)}
+
+@app.get("/api/settings")
+def get_settings(): return load_settings()
+
+@app.put("/api/settings")
+def put_settings(body: Settings):
+    ids = [x.id for x in body.sites]
+    if len(set(ids)) != len(ids): raise HTTPException(422, "Two sites share an id")
+    if body.active_site not in ids: raise HTTPException(422, "The active site does not exist")
+    query("INSERT INTO settings(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", body.model_dump_json())
+    return load_settings()
+
+@app.get("/api/log")
+def get_log():
+    rows = query("SELECT * FROM log ORDER BY day DESC, id DESC")
+    for r in rows:
+        i = engine.BY_ID.get(r["target"])
+        r["name"] = engine.TARGETS[i]["name"] if i is not None else r["target"]
+        r["ref"] = engine.TARGETS[i]["ref"] if i is not None else ""
+    return rows
+
+@app.post("/api/log", status_code=201)
+def add_log(e: Entry):
+    if e.target not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    query("INSERT INTO log(target,day,filter,hours,site,notes) VALUES(?,?,?,?,?,?)",
+          e.target, e.day.isoformat(), e.filter, e.hours, e.site, e.notes)
+    return {"ok": True}
+
+@app.delete("/api/log/{eid}")
+def del_log(eid: int):
+    query("DELETE FROM log WHERE id=?", eid)
+    return {"ok": True}
+
+@app.put("/api/target/{tid}/flag")
+def set_flag(tid: str, body: Flag):
+    if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    if body.flag: query("INSERT INTO flags VALUES(?,?) ON CONFLICT(target) DO UPDATE SET flag=excluded.flag", tid, body.flag)
+    else: query("DELETE FROM flags WHERE target=?", tid)
+    return {"ok": True}
+
+@app.get("/api/img/{tid}")
+async def image(tid: str, view: Literal["thumb", "frame"] = "thumb"):
+    """Sky survey cutout from CDS, fetched once and kept on disk."""
+    if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    t = engine.TARGETS[engine.BY_ID[tid]]
+    if view == "frame":
+        o = engine.optics(load_settings()["gear"])
+        turned = t["h"] > t["w"]
+        w, h = (o["fov_h"], o["fov_w"]) if turned else (o["fov_w"], o["fov_h"])
+        px = (1200, round(1200 * h / w)) if w >= h else (round(1200 * w / h), 1200)
+        fov = max(w, h) / 60
+    else:
+        px, fov = (320, 320), min(max(t["w"], t["h"], 6) * 1.35 / 60, 6)
+    path = DATA / "images" / f"{tid}_{view}_{fov:.2f}_{px[0]}.jpg"
+    if not path.exists():
+        async with IMG_GATE:
+            if not path.exists():
+                try:
+                    r = await app.state.http.get("https://alasky.cds.unistra.fr/hips-image-services/hips2fits", params={
+                        "hips": "CDS/P/DSS2/color", "ra": t["ra"], "dec": t["dec"], "fov": round(fov, 4),
+                        "width": px[0], "height": px[1], "projection": "TAN", "format": "jpg"}, timeout=40)
+                    r.raise_for_status()
+                    if not r.content.startswith(b"\xff\xd8"): raise ValueError("not a JPEG")
+                except (httpx.HTTPError, ValueError) as e:
+                    log.warning("image %s failed: %s", tid, repr(e)[:160])
+                    raise HTTPException(502, "Survey image unavailable")
+                tmp = path.with_suffix(f".{time.monotonic_ns()}.tmp")
+                tmp.write_bytes(r.content); tmp.replace(path)
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
+
+@app.get("/api/health")
+def health(): return {"ok": True}
+
+app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

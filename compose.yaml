@@ -1,0 +1,10 @@
+services:
+  nightlist:
+    build: .
+    image: nightlist:latest
+    container_name: nightlist
+    restart: unless-stopped
+    ports:
+      - "8474:8000"
+    volumes:
+      - ./data:/data
