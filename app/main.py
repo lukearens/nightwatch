@@ -247,8 +247,9 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
         res = engine.evaluate(s, st, d, wx, logged, flags)
         ev = engine.events(ng)
         v = weather.verdict(wx, ev, s["gear"]["gust_limit"])
-        return ng, res, ev, v, engine.sequence(res, ng, v.get("block"), s["gear"]["rotator"])
-    ng, res, ev, verdict, seq = await asyncio.to_thread(work)
+        seq = engine.sequence(res, ng, v.get("block"), s["gear"]["rotator"])
+        return ng, res, ev, v, seq, engine.alternates(res, ng, seq, v.get("block"))
+    ng, res, ev, verdict, seq, alt = await asyncio.to_thread(work)
     mine = my_photos()
     for r in res: r["photo"] = mine.get(r["id"])
     a, b = ev["sunset"], ev["sunrise"]
@@ -263,7 +264,7 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
             "track": {"unix": [int(x) for x in ng["unix"][::3]], "sun": [round(float(x), 1) for x in ng["sun"][::3]],
                       "moon": [round(float(x), 1) for x in ng["moon_alt"][::3]],
                       "moon_az": [round(float(x), 1) for x in ng["moon_az"][::3]]},
-            "lst0": float(ng["lst"][0]), "t0": float(ng["unix"][0]), "sequence": seq, "targets": res}
+            "lst0": float(ng["lst"][0]), "t0": float(ng["unix"][0]), "sequence": seq, "alternates": alt, "targets": res}
 
 @app.get("/api/target/{tid}/months")
 async def target_months(tid: str, site: Optional[str] = None):
@@ -292,7 +293,7 @@ async def outlook(site: Optional[str] = None):
             top = {}
             for r in engine.evaluate(s, st, d, None, logged, flags):
                 if r["flag"] in ("hidden", "done"): continue
-                top.setdefault("dual" if r["dual"] else "broad", {k: r[k] for k in ("id", "ref", "name", "score", "filter")})
+                top.setdefault("dual" if r["dual"] else "broad", {k: r[k] for k in ("id", "ref", "name", "cat", "kind", "score", "filter")})
                 if len(top) == 2: break
             out.append({"day": d.isoformat(), "events": ev, "verdict": weather.verdict(wx, ev, s["gear"]["gust_limit"]), "top": top})
         return out
@@ -321,7 +322,7 @@ async def compare(day: Optional[date] = None):
             rows.append({"id": x["id"], "name": x["name"], "bortle": x["bortle"], "sqm": x["sqm"], "tz": x["tz"],
                          "drive_min": x.get("drive_min"), "notes": x.get("notes", ""), "verdict": v, "events": ev,
                          "hours": hours, "known": known, "gain": gain, "worth": round(hours * (gain["all"] or 0), 1),
-                         "best": {k: best[k] for k in ("id", "name", "dual", "score")} if best else None})
+                         "best": {k: best[k] for k in ("id", "name", "cat", "kind", "dual", "score")} if best else None})
         return rows
     rows = await asyncio.to_thread(work)
     base = rows[0]["id"]
@@ -387,7 +388,7 @@ def get_log():
     for r in rows:
         i = engine.BY_ID.get(r["target"])
         r["name"] = engine.TARGETS[i]["name"] if i is not None else r["target"]
-        r["ref"] = engine.TARGETS[i]["ref"] if i is not None else ""
+        r["ref"], r["cat"], r["kind"] = (engine.TARGETS[i][k] for k in ("ref", "cat", "kind")) if i is not None else ("", "", "")
     return rows
 
 @app.post("/api/log", status_code=201)

@@ -50,6 +50,7 @@ Logs: `sudo docker logs --tail 200 nightwatch`. Rebuilding clears them.
 
 ## Things worth knowing
 - Estimates are good to about a factor of two. A test pins the standard rig: M101 needs about 31.3 hours from the home site. Do not shift that by accident.
+- `name` is the common name and `cat` the designations shown beside it (`names.js`). `id` never changes, since lists, logs and photos point at it.
 - In `targets.json`, `w` is always the long side and `pa` its position angle. `engine.framing()` picks the camera angle: level if it fits, then upright, then an odd angle. `rough` targets have no clear edge, so no outline is drawn. Coordinates are the center of the framing, not always the catalog position.
 - Each target is scored with the best filter that is turned on. Narrow filters lose light on fast lenses, and `filter_pass()` estimates it.
 - Without a filter wheel on the rig, `kit.resolve()` leaves one filter on. Targets that do not suit the filters in use get `fits_filter: false`, are planned with the filter that would suit them, and stay out of the list and the run. Accessories with a `role` of `wheel` or `rotator` change the plan.

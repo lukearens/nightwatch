@@ -1,3 +1,4 @@
+import { nick } from './names.js';
 const R = Math.PI / 180;
 let sky; const ready = fetch('sky.json').then(r => r.json()).then(s => sky = s).catch(() => sky = { stars: [], lines: [] });
 const bv = c => c < 0 ? '#b9ccff' : c < .4 ? '#e3eaff' : c < .8 ? '#fff6e6' : c < 1.2 ? '#ffe0b3' : '#ffc48c';
@@ -64,7 +65,7 @@ export class Dome {
     const focus = this.sel && this.targets.length, fade = p => focus && !p.big ? .4 : 1;
     for (const p of [...this.pos].reverse()) { const q = (p.big ? 6.5 : p.i < 6 ? 5 : 3.6) * Math.max(.85, Math.min(1.15, k)) * this.grow; g.globalAlpha = (p.low ? .35 : 1) * fade(p); g.lineWidth = 2; g.strokeStyle = 'rgba(6,9,15,.8)'; g.beginPath(); g.arc(p.x, p.y, q + 1, 0, 7); g.stroke(); if (p.t.dual) { g.fillStyle = '#ff6157'; g.beginPath(); g.arc(p.x, p.y, q, Math.PI / 2, -Math.PI / 2); g.fill(); g.fillStyle = '#2cc5b4'; g.beginPath(); g.arc(p.x, p.y, q, -Math.PI / 2, Math.PI / 2); g.fill(); } else { g.fillStyle = '#f2c879'; g.beginPath(); g.arc(p.x, p.y, q, 0, 7); g.fill(); } if (p.t.id === this.sel) { g.globalAlpha = 1; g.strokeStyle = '#f2c879'; g.lineWidth = 1.6; g.beginPath(); g.arc(p.x, p.y, q + 5, 0, 7); g.stroke(); } }
     g.globalAlpha = 1; g.font = `550 ${w < 420 ? 12 : 13}px "Instrument Sans",sans-serif`; let n = 0;
-    for (const p of this.pos) { if (!p.big && (p.low || n >= (w < 420 ? 5 : 8))) continue; const s = p.t.name.replace(/ \(.*/, '').replace(/ Nebula$| Galaxy$| region$/i, ''), tw = g.measureText(s).width; let ok = null;
+    for (const p of this.pos) { if (!p.big && (p.low || n >= (w < 420 ? 5 : 8))) continue; const s = nick(p.t), tw = g.measureText(s).width; let ok = null;
       for (const side of (p.x > c ? [-1, 1] : [1, -1])) { const off = p.t.id === this.sel ? 17 : 11, x = side > 0 ? p.x + off : p.x - off - tw, b = [x - 3, p.y - 9, x + tw + 3, p.y + 9]; if (b[0] < 2 || b[2] > w - 2) continue; if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; if (this.pos.some(o => o !== p && o.x > b[0] - 4 && o.x < b[2] + 4 && Math.abs(o.y - p.y) < 11) && !p.big) continue; ok = [x, b]; break; }
       if (!ok) continue; boxes.push(ok[1]); n++; g.globalAlpha = this.grow * fade(p); g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = 'rgba(6,9,15,.72)'; g.strokeText(s, ok[0], p.y); g.fillStyle = p.big ? '#f2c879' : '#eef2f6'; g.fillText(s, ok[0], p.y); }
     g.globalAlpha = 1; g.textAlign = 'center'; g.fillStyle = '#9aa8b8'; g.font = '600 13px "Instrument Sans",sans-serif'; [['N', 0, -1], ['E', -1, 0], ['S', 0, 1], ['W', 1, 0]].forEach(([l, x, y]) => g.fillText(l, c + x * (r + 9), c + y * (r + 9))); g.textAlign = 'left';

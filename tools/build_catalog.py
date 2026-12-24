@@ -26,6 +26,7 @@ for line in open(ROOT/'tools/curated.txt', encoding='utf-8'):
     ref,name,kind,ha,o3,size,sb,note = [x.strip() for x in line.rstrip('\n').split('|')]
     row, center = None, None
     showpiece = name.startswith('*'); name = name.lstrip('*')
+    name, _, keep = name.partition(' #'); name, _, cat = name.partition(' = ')
     if '@' in ref[1:]: ref, center = ref.split('@')
     if ref.startswith('@'):
         ra, dec = map(float, ref[1:].split(','))
@@ -57,7 +58,7 @@ for line in open(ROOT/'tools/curated.txt', encoding='utf-8'):
     elif row and f(row['SurfBr']): s = f(row['SurfBr'])-.7   # B to approximate V
     else: print('NOSB', ref, name); continue
     label = re.sub(r'^(NGC|IC|LDN|VdB|B)(\d)', r'\1 \2', ref).replace('VdB','vdB')
-    out.append(dict(id=re.sub(r'[^a-z0-9]+','-',(ref or name).lower()).strip('-'), ref=label, name=name, kind=kind,
+    out.append(dict(id=keep or re.sub(r'[^a-z0-9]+','-',(ref or name).lower()).strip('-'), ref=label, name=name, cat=cat or label, kind=kind,
       ra=round(ra,4), dec=round(dec,4), w=w, h=h, mag=mag, sb=round(s,2) if s else None,
       ha=float(ha or 0), o3=float(o3 or 0), pa=pa, rough=rough, note=note, show=showpiece))
 assert len({t['id'] for t in out}) == len(out)

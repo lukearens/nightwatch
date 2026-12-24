@@ -1,3 +1,4 @@
+import { title } from './names.js';
 /* Adding, editing and comparing observing sites */
 const BORTLE = [[22, 'Pristine'], [21.9, 'Truly dark'], [21.8, 'Rural'], [21.1, 'Rural edge'], [20, 'Suburban'], [19.2, 'Bright suburb'], [18.7, 'Suburb to city'], [18.1, 'City'], [17.5, 'Inner city']];
 
@@ -136,7 +137,7 @@ export function compareHTML({ esc, hours }, data, days, band) {
     <p class="num"><i class="state ${v.status}"></i>${esc(v.title)}. ${s.known ? `${hours(s.hours)} clear` : `${hours(s.hours)} dark`}, Bortle ${s.bortle}${s.drive_min != null ? `, ${drive(s.drive_min)}` : ''}.</p>
     <div class="worth"><div class="bar" style="width:${Math.max(.5, s.worth / mx * 100)}%"></div><b class="num">${hours(s.worth)}</b></div>
     <p class="num">${s.id === data.base ? 'Home base, the yardstick for the others.' : g.all == null ? 'Too few shared targets to compare speed.' : [g.dual != null && `<span>${band({ dual: true })} ${times(g.dual)}x home speed with filter</span>`, g.broad != null && `<span>${band({ dual: false })} ${times(g.broad)}x without</span>`].filter(Boolean).join(' ')}</p>
-    ${s.best ? `<p>Best target: ${esc(s.best.name)}</p>` : ''}${s.notes ? `<p class="faint">${esc(s.notes)}</p>` : ''}</article>`; }).join('')}</div>
+    ${s.best ? `<p>Best target: ${title(s.best)}</p>` : ''}${s.notes ? `<p class="faint">${esc(s.notes)}</p>` : ''}</article>`; }).join('')}</div>
   <p class="faint">Bars show what each night is worth in hours at your home base. The current Moon and forecast are included.</p><button class="btn" data-add style="margin-top:16px">Add site</button></div>`;
 }
 

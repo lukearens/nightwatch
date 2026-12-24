@@ -91,6 +91,8 @@ def test_forecast_steers_the_plan():
     res = e.evaluate(BOTH, HOME, d, wx); block = weather.verdict(wx, ev, 35)["block"]
     assert by(res)["m42"]["score"] < by(res)["m81"]["score"]
     seq = e.sequence(res, ng, block)
+    alt = e.alternates(res, ng, seq, block); assert 1 <= len(alt) <= 3 and not {x["id"] for x in alt} & {x["id"] for x in seq}
+    assert all(x["end"] - x["start"] >= 5400 and x["start"] >= block[0] - 1800 for x in alt)
     assert seq and all(s["start"] >= block[0] - 1800 for s in seq)
 
 METEO = {"hourly": {"time": [1798070400 + 3600 * i for i in range(48)], **{k: [10] * 48 for k in weather.FIELDS}}}
@@ -409,6 +411,16 @@ def test_camera_angle():
     for pa in range(0, 180, 7):
         r = f("m31", pa=pa); assert -45 <= r["up"] <= 45 and r["fill"] <= r["level_fill"] + .001
     assert all(t["w"] >= t["h"] and 0 <= t["pa"] <= 180 for t in e.TARGETS)
+
+def test_names_and_designations():
+    from app import library
+    t = {x["id"]: x for x in e.TARGETS}; at = lambda n: library.match(n, None, None, {})
+    assert (t["m81"]["name"], t["m81"]["cat"]) == ("Bode's Galaxy", "M81, M82") and t["ngc2237"]["cat"] == "NGC 2237" and t["m3"]["name"] == "M3"
+    assert [x["name"] for x in e.TARGETS if not x["cat"] and x["w"] < 500] == ["Integrated Flux Nebula near M81", "Orion's Belt and Sword"]      # only wide fields go without
+    # saved lists and logs point at these ids, so renaming must not move them
+    assert t["medusa-nebula-abell-21"]["cat"] == "Abell 21" and t["spaghetti-nebula-simeis-147"]["name"] == "Spaghetti Nebula"
+    assert at("M82") == "m82" and at("M97") == "m97" and at("Owl Nebula") == "m97" and at("Sh2-240") == "spaghetti-nebula-simeis-147"
+    assert at("Lobster Claw") == "sh2-157" and at("Flying Bat") == "sh2-129" and at("NGC 884") == "ngc869" and at("Orion") is None
 
 def test_merged_targets_keep_their_history(client):
     import app.main as m

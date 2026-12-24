@@ -1,3 +1,4 @@
+import { title, fullName } from './names.js';
 /* The whole catalog, and the ones you want to shoot */
 const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const SEASONS = [['winter', 'Winter', [11, 0, 1]], ['spring', 'Spring', [2, 3, 4]], ['summer', 'Summer', [5, 6, 7]], ['fall', 'Fall', [8, 9, 10]]];
@@ -28,9 +29,9 @@ export function targetsPage(ctx) {
   const mine = () => all.filter(x => x.t.flag === 'favorite');
   st.mode ??= store.get('tmode') || 'all';
   const row = ({ t, s, v }) => { const mx = Math.max(...v, 1), goal = t.ref_hours[site];
-    return `<div class="trow" data-row="${t.id}"><button class="row" data-id="${t.id}"><div class="pic">${pic(t, 'thumb', 60, 60)}</div><div><h3>${esc(t.name)}</h3><div class="meta num">${band(t)}<span>${s.text}${t.ref && t.ref !== t.name ? `, ${esc(t.ref)}` : ''}</span></div><div class="why num">${t.flag === 'done' ? 'Done, ' : t.flag === 'hidden' ? 'Hidden, ' : ''}${s.never ? ctx.kindName(t.kind) : t.logged ? `${hours(t.logged)} of ${hours(goal)} logged` : `needs about ${hours(goal)} at this site`}${s.last ? ', last good month' : ''}</div></div>
+    return `<div class="trow" data-row="${t.id}"><button class="row" data-id="${t.id}"><div class="pic">${pic(t, 'thumb', 60, 60)}</div><div><h3>${title(t)}</h3><div class="meta num">${band(t)}<span>${s.text}</span></div><div class="why num">${t.flag === 'done' ? 'Done, ' : t.flag === 'hidden' ? 'Hidden, ' : ''}${s.never ? ctx.kindName(t.kind) : t.logged ? `${hours(t.logged)} of ${hours(goal)} logged` : `needs about ${hours(goal)} at this site`}${s.last ? ', last good month' : ''}</div></div>
     <div class="ticks" aria-hidden="true">${v.map((x, i) => `<i class="${i === now ? 'now' : ''}" style="height:${x / mx * 100}%"></i>`).join('')}</div></button>
-    <button class="pick" data-pick="${t.id}" aria-pressed="${t.flag === 'favorite'}" aria-label="${esc(t.name)} on my list"><svg class="no" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><svg class="yes" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg></button></div>`; };
+    <button class="pick" data-pick="${t.id}" aria-pressed="${t.flag === 'favorite'}" aria-label="${esc(fullName(t))} on my list"><svg class="no" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><svg class="yes" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg></button></div>`; };
   const group = (name, l) => l.length ? `<h2 class="group">${name}<small class="num">${l.length}</small></h2>${l.map(row).join('')}` : '';
   const by = { score: (a, b) => b.t.score - a.t.score, season: (a, b) => a.s.wait - b.s.wait || b.s.last - a.s.last || b.t.score - a.t.score, easy: (a, b) => a.t.ref_hours[site] - b.t.ref_hours[site] || b.t.score - a.t.score, name: (a, b) => a.t.name.localeCompare(b.t.name) };
   view.innerHTML = `<div class="page"><h1>Targets</h1><p id="tsum"></p><div class="tbar"><div class="seg" role="group" aria-label="Which targets"><button data-mode="mine">My list</button><button data-mode="all">All ${all.length}</button></div>
@@ -40,7 +41,7 @@ export function targetsPage(ctx) {
     <input type="search" id="tq" placeholder="Name or number" aria-label="Search targets" value="${esc(st.q)}"></div>${dotKey()}<div id="tlist"></div></div>`;
   const summary = () => { if (!$('#tsum')) return; const m = mine(), n = m.filter(x => x.s.now).length; $('#tsum').textContent = m.length ? `${m.length} on your list, ${n} well placed now at ${data.site.name}.` : 'Tap the plus on anything you want to shoot. Your list is then sorted by season for you.'; };
   const draw = () => {
-    const q = st.q.trim().toLowerCase().replace(/\s+/g, ''), fit = l => l.filter(({ t, s, v }) => inSeason(s, v, st.season, data.site.lat < 0) && (!st.kind || KINDS[st.kind].test(t.kind)) && (!q || (t.ref + t.name + ctx.kindName(t.kind)).toLowerCase().replace(/\s+/g, '').includes(q))).sort(by[st.sort]);
+    const q = st.q.trim().toLowerCase().replace(/\s+/g, ''), fit = l => l.filter(({ t, s, v }) => inSeason(s, v, st.season, data.site.lat < 0) && (!st.kind || KINDS[st.kind].test(t.kind)) && (!q || (t.cat + ' ' + t.name + ctx.kindName(t.kind)).toLowerCase().replace(/\s+/g, '').includes(q))).sort(by[st.sort]);
     $$('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === st.mode)); summary();
     let h;
     if (st.mode === 'mine') {

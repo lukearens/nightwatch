@@ -2,6 +2,7 @@ import { Dome } from './dome.js';
 import { targetsPage } from './targets.js';
 import { rigSheet, rigList, size } from './gear.js';
 import { photoBox } from './photo.js';
+import { kindName, desig, fullName, title, nick } from './names.js';
 import { logPage, exposure } from './library.js';
 import { siteSheet, siteList, compareHTML } from './sites.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -30,7 +31,6 @@ const clock = (u, o = {}) => u ? new Date(u * 1000).toLocaleTimeString('en-US', 
 const hr = u => clock(u, { minute: undefined });
 const F = c => `${Math.round(c * 9 / 5 + 32)}°F`, mph = k => `${Math.round(k * .6214)} mph`;
 const H = h => h == null ? 'n/a' : h >= 100 ? '100+ h' : `${h >= 10 ? Math.round(h) : +h.toFixed(1)} h`;
-const kindName = k => ({ snr: 'supernova remnant', reflection: 'reflection nebula', emission: 'emission nebula', planetary: 'planetary nebula', dark: 'dark nebula', globular: 'globular cluster', 'milky way': 'Milky Way field' })[k] || k;
 const dotKey = () => `<p class="dotkey"><span>${band({ dual: true })}Glows in hydrogen and oxygen, use a dual-band filter</span><span>${band({})}Shines in every color, use no filter</span></p>`;
 const band = t => `<span class="band" aria-hidden="true">${t.dual ? '<i class="h"></i><i class="o"></i>' : '<i></i>'}</span>`;
 
@@ -89,7 +89,7 @@ function matches() {
   const q = S.q.trim().toLowerCase().replace(/\s+/g, '');
   return S.data.targets.filter(t => (q || (t.fits_filter && t.score > 0 && t.hours > 0 && t.flag !== 'hidden'))
     && (!S.kind || (S.kind === 'cluster' ? /cluster|globular/.test(t.kind) : S.kind === 'nebula' ? /emission|snr|planetary/.test(t.kind) : S.kind === 'dust' ? /reflection|dark/.test(t.kind) : S.kind === 'wide' ? t.kind === 'milky way' : t.kind === S.kind))
-    && (!S.gems || !t.show) && (!S.mine || t.flag === 'favorite') && (!q || (t.ref + t.name + t.kind).toLowerCase().replace(/\s+/g, '').includes(q)));
+    && (!S.gems || !t.show) && (!S.mine || t.flag === 'favorite') && (!q || (t.cat + ' ' + t.name + kindName(t.kind)).toLowerCase().replace(/\s+/g, '').includes(q)));
 }
 /* Shown on the focused target: where it is right now, and the way to its page */
 const LIVE = '<div class="live num"><span data-live></span><b>Details</b></div>';
@@ -102,7 +102,7 @@ function markFocus() {
   if (!$('.tonight')) return;
   $$('.rest [data-id], .tl-seq [data-id]').forEach(b => { const on = b.dataset.id === S.focus; b.classList.toggle('focus', on); on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); });
   const t = S.data.targets.find(x => x.id === S.focus), c = $('#fcard'); c.hidden = !t;
-  if (t && c.dataset.id !== t.id) { c.dataset.id = t.id; c.innerHTML = `<div class="pic">${pic(t, 'thumb', 60, 60)}</div><div><h3>${esc(t.name)}</h3>${LIVE}</div>`; if (stacked.matches) wirePics(c); }
+  if (t && c.dataset.id !== t.id) { c.dataset.id = t.id; c.innerHTML = `<div class="pic">${pic(t, 'thumb', 60, 60)}</div><div><h3>${title(t)}</h3>${LIVE}</div>`; if (stacked.matches) wirePics(c); }
   S.dome?.select(S.focus); liveText();
 }
 /* One focused target, shared by the sky, the list and the timeline. It stays while the night plays. */
@@ -114,13 +114,13 @@ function focusTarget(id, scroll) {
   if (r && (r.top < v.top + 8 || r.bottom > v.bottom - 8)) view.scrollBy({ top: (r.top + r.bottom - v.top - v.bottom) / 2, behavior: calm ? 'auto' : 'smooth' });
 }
 const rowHTML = (t, i) => `<button class="row in" style="--i:${Math.min(i, 14)}" data-id="${t.id}"><div class="pic">${pic(t, 'thumb', 60, 60)}</div>
- <div><h3>${esc(t.name)}</h3><div class="meta num">${band(t)}<span>${needs(t)}${t.ref && t.ref !== t.name ? ', ' + esc(t.ref) : ''}</span></div><div class="why">${esc(t.why.join(', ') || kindName(t.kind))}</div>${LIVE}</div>
+ <div><h3>${title(t)}</h3><div class="meta num">${band(t)}<span>${needs(t)}</span></div><div class="why">${esc(t.why.join(', ') || kindName(t.kind))}</div>${LIVE}</div>
  ${spark(t, S.data)}<div class="score num" title="Score out of 100" aria-label="Score ${Math.round(t.score)} out of 100">${Math.round(t.score)}</div></button>`;
 const listHead = () => { const [a, b] = span(), near = t => Math.round(t / 3600) * 3600; return `<div class="lhead num"><span>The white part of each line is when to shoot</span><div><b>Height<em> in sky</em></b><span><i>${hr(near(a))}</i><i>${hr(near(b))}</i></span></div><b class="sc">Score</b></div>`; };
 function renderList() {
   const all = matches(), box = $('#list'), plain = !S.q && all.length;
   const hero = plain ? all[0] : null, rest = hero ? all.slice(1) : all;
-  $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap"><h2>${esc(hero.name)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p>${LIVE}</div></button>` : '';
+  $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap"><h2>${title(hero)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p>${LIVE}</div></button>` : '';
   box.innerHTML = (rest.length ? listHead() : '') + rest.slice(0, S.shown).map(rowHTML).join('') || (hero ? '' : `<p class="empty">${S.mine && !S.data.targets.some(t => t.flag === 'favorite') ? 'Your list is empty. Add targets from the Targets page.' : 'Nothing matches. Clear the search or pick a different filter.'}</p>`);
   $('#more').hidden = rest.length <= S.shown;
   $('#more').textContent = `Show ${Math.min(20, rest.length - S.shown)} more of ${rest.length - S.shown}`;
@@ -181,7 +181,6 @@ function hourly(d) {
   const clear = h => h.cloud <= 35 && (h.precip || 0) < 30, name = u => px * step >= 42 ? hr(u) : hr(u).replace(' ', '').toLowerCase().replace('m', '');
   return `<div class="wx-cols num">${hs.map(h => `<button data-t="${h.t}" class="${h.t >= s - 1800 && h.t <= f + 1800 ? '' : 'dusk'}" style="left:${(h.t - half - a) / (b - a) * 100}%;width:${half * 2 / (b - a) * 100}%" aria-label="${hr(h.t)}, ${WX[wxKind(h)].toLowerCase()}, ${h.cloud}% cloud${h.temp == null ? '' : `, ${F(h.temp)}`}${h.wind == null ? '' : `, wind ${mph(h.wind)}`}"><span>${name(h.t)}</span>${wxSVG(wxKind(h))}<b class="${clear(h) ? 'ok' : ''}" style="--c:${(.08 + h.cloud / 100 * .42).toFixed(2)}">${h.cloud}</b><span>${h.temp == null ? '' : Math.round(h.temp * 9 / 5 + 32) + '°'}</span><span>${h.wind == null ? '' : Math.round(h.wind * .6214)}</span></button>`).join('')}</div>`;
 }
-const nick = t => t.name.replace(/ \(.*/, '').replace(/ Nebula$| Galaxy$| region$/i, '');
 /* What each cloud model expects, and whether they tell the same story */
 const AGREE = { agree: 'Cloud models agree', mostly: 'Cloud models mostly agree', split: 'Cloud models disagree' };
 function models(d) {
@@ -197,11 +196,16 @@ function timeline(d) {
   let stops = ''; for (let i = 0; i <= 24; i++) { const t = a + (b - a) * i / 24, j = Math.min(tr.sun.length - 1, Math.max(0, Math.round((t - tr.unix[0]) / 1800))); stops += `<stop offset="${i / 24}" stop-color="${col(tr.sun[j])}"/>`; }
   const mp = tr.unix.map((t, i) => [X(t), 54 - Math.max(0, tr.moon[i]) / 90 * 50]).filter(p => p[0] > -60 && p[0] < 1060);
   const cl = w.map(h => { const x = X(h.t - 1800), v = h.cloud / 100; return v < .05 ? '' : `<rect x="${x + 1}" y="0" width="${3600 / (b - a) * 1000 - 2}" height="${v * 54}" fill="#b9c6d6" opacity="${.14 + v * .4}"/>`; }).join('');
-  const seq = d.sequence.map(s => { const t = d.targets.find(x => x.id === s.id), l = X(s.start) / 10; return `<button data-id="${s.id}" title="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}${s.turn ? '. Turn the camera first' : ''}" style="left:${l}%;width:calc(${X(s.end) / 10 - l}% - 3px)" aria-label="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}">${band(t)}<span>${esc(nick(t))}</span></button>`; }).join('');
+  /* The suggested run goes on top. Runners up take the first row where they fit, three rows at most. */
+  const rows = [[]], bar = (s, r) => { const t = d.targets.find(x => x.id === s.id), l = X(s.start) / 10, when = `${esc(fullName(t))}, ${clock(s.start)} to ${clock(s.end)}`; return `<button data-id="${s.id}" class="${s.alt ? 'alt' : ''}" title="${s.alt ? 'Also good: ' : ''}${when}${s.turn ? '. Turn the camera first' : ''}" style="--r:${r};left:${l}%;width:calc(${X(s.end) / 10 - l}% - 3px)" aria-label="${s.alt ? 'Also good: ' : ''}${when}">${band(t)}<span>${esc(nick(t))}</span></button>`; };
+  for (const s of [...d.sequence, ...(d.alternates || []).map(x => ({ ...x, alt: true }))]) {
+    let r = rows.findIndex(l => l.every(x => s.start >= x.end - 60 || s.end <= x.start + 60)); if (r < 0) { if (rows.length === 3) continue; r = rows.push([]) - 1; } rows[r].push(s);
+  }
+  const seq = rows.map((l, r) => l.map(s => bar(s, r)).join('')).join('');
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
   <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div>${hourly(d)}
-  ${seq ? `<div class="tl-seq">${seq}</div>` : ''}${models(d)}
-  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon${seq ? ', named bars a suggested run' : ''}.${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
+  ${seq ? `<div class="tl-seq" data-rows="${rows.length}" style="--n:${rows.length}">${seq}</div>` : ''}${models(d)}
+  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon${seq ? `, named bars a suggested run${seq.includes('class="alt"') ? ', dimmer bars other good targets' : ''}` : ''}.${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
 function setTime(u, instant) {
@@ -299,7 +303,7 @@ function renderSheet(t) {
   const turn = far ? '' : F.angle === 90 ? ' Keep the camera level, with the long side running east to west.' : `${d.gear.rotator ? ' Set the rotator' : ' Turn the camera'} ${F.angle === 0 ? 'upright, with the long side running north to south' : `so its long side is at ${F.angle}°, measured from north toward east`}.${!mosaic && F.level_fill > 1.05 ? ' Kept level, the target would run past the edges.' : ''} Check the angle with a plate solve, and shoot ${d.gear.rotator ? 'flats at the same angle' : 'new flats after turning it'}.`;
   sheet.innerHTML = `<div class="grab"></div><button class="close" aria-label="Close"><svg viewBox="0 0 18 18"><path d="M3 3l12 12M15 3L3 15"/></svg></button>
   <div class="frame" style="--ar:${t.photo ? 1.5 : (W / Hh).toFixed(3)}">${pic(t, 'frame', 150, Math.round(150 * Hh / W))}${t.photo ? '<span class="tag">Your photo</span>' : `<svg class="outline" viewBox="0 0 ${W} ${Hh}" aria-hidden="true">${t.rough ? '' : `<ellipse cx="${W / 2}" cy="${Hh / 2}" rx="${t.w / 2}" ry="${t.h / 2}" transform="rotate(${90 - t.pa + F.up} ${W / 2} ${Hh / 2})" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`}</svg><span class="north" title="North"><svg viewBox="0 0 34 34" aria-label="North arrow" role="img"><g transform="rotate(${F.up} 17 17)"><path d="M17 29V13m-4 5 4-6 4 6"/><text x="17" y="9" text-anchor="middle" transform="rotate(${-F.up} 17 6)">N</text></g></svg></span><span class="tag num">Your frame: ${(W / 60).toFixed(1)}° x ${(Hh / 60).toFixed(1)}°, camera ${F.angle === 90 ? 'level' : F.angle === 0 ? 'upright' : `at ${F.angle}°`}${t.rough ? '' : '<br>Dashed line: rough edge of the target'}</span>`}</div>
-  <div class="body"><h2 id="sheet-title">${esc(t.name)}</h2><p class="sub num">${t.ref && t.ref !== t.name ? esc(t.ref) + ', ' : ''}${kindName(t.kind)}, ${size(t.w, t.h)}${t.mag ? `, mag ${t.mag}` : ''}</p>
+  <div class="body"><h2 id="sheet-title">${esc(t.name)}</h2><p class="sub num">${desig(t) ? `<b class="desig">${esc(desig(t))}</b>, ` : ''}${kindName(t.kind)}, ${size(t.w, t.h)}${t.mag ? `, mag ${t.mag}` : ''}</p>
   <div class="acts">${[['favorite', t.flag === 'favorite' ? 'On my list' : 'Add to my list'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div><div id="photo"></div>
   ${t.note ? `<p class="note">${esc(t.note)}.</p>` : ''}${t.why.length ? `<p class="note">Tonight: ${esc(t.why.join(', '))}.</p>` : ''}
   <dl class="facts num"><div><dt>Shoot with</dt><dd>${esc(t.filter)}</dd></div><div><dt>Up tonight${t.clear_hours != null ? ', clear' : ''}</dt><dd>${H(t.hours)}${t.clear_hours != null ? ', ' + H(t.clear_hours) : ''}</dd></div><div><dt>Hours to goal</dt><dd>${H(t.need)}</dd></div>
@@ -363,7 +367,7 @@ async function renderTargets() {
 /* Outlook */
 async function renderOutlook() {
   const d = await api(`api/outlook${S.site ? `?site=${encodeURIComponent(S.site)}` : ''}`); if (S.tab !== 'outlook') return;
-  const pickB = (t, l, dual) => t ? `<button data-night="${t.id}">${band({ dual })}<b>${esc(t.name)}</b><span>${esc(l)}, score ${Math.round(t.score)}</span></button>` : '<span></span>';
+  const pickB = (t, l, dual) => t ? `<button data-night="${t.id}">${band({ dual })}<b>${title(t)}</b><span>${esc(l)}, score ${Math.round(t.score)}</span></button>` : '<span></span>';
   view.innerHTML = `<div class="page"><h1>Next ten nights</h1><p>${esc(d.site.name)}. Scores assume clear sky, so you can weigh the forecast yourself.</p>${d.nights.map((n, i) => {
     const v = n.verdict, dt = new Date(n.day + 'T12:00:00Z'), f = o => dt.toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
     return `<div class="night"><div class="d"><b>${i ? f({ weekday: 'long' }) : 'Tonight'}</b>${f({ month: 'short', day: 'numeric' })}</div>${moonSVG(n.events.illum, n.events.waxing)}<div class="x"><b><i class="state ${v.status}"></i>${v.cloud == null ? 'No forecast yet' : `${v.cloud}% cloud`}</b>${n.events.dark_hours} h dark, ${n.events.moonless_hours} h without Moon</div>${pickB(n.top.dual, n.top.dual?.filter, true)}${pickB(n.top.broad, n.top.broad?.filter, false)}</div>`; }).join('')}</div>`;

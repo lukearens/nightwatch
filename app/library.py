@@ -192,6 +192,10 @@ NAMES = {}
 for _t in engine.TARGETS:
     for _n in (_t["ref"], _t["name"], re.sub(r" \(.*", "", _t["name"])):
         if _n: NAMES.setdefault(_norm(_n), _t["id"])
+for _t in engine.TARGETS:       # then everything else in the frame, and names without their last word, like Lobster Claw
+    _short = re.sub(r" (Nebula|Galaxy|Cluster)$", "", _t["name"])
+    for _n in (*_t["cat"].split(", "), _short if " " in _short else "", *(_t["name"].split(" and ") if " and " in _t["name"] else ())):
+        if _n: NAMES.setdefault(_norm(_n), _t["id"])
 
 def match(obj, ra, dec, aliases):
     """Target id, 'ignore', or None. Names win, then the position in the header."""

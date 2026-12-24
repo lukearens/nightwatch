@@ -402,17 +402,27 @@ def reasons(r, site, settings, illum):
     if r["season"] == "rising": out.append("better next month")
     return out[:3]
 
-def sequence(results, ng, block=None, rotator=False):
-    """Lead target plus the best partner for any dark time it leaves open.
-    Only targets that suit the filters in use. Without a rotator, partners at the lead's camera angle are preferred."""
-    ok = [r for r in results if r["fits_filter"] and r["hours"] >= 1.5 and r["flag"] not in ("hidden", "done")]
-    if not ok: return []
+def _openings(results, ng, block):
+    """The stretch of night worth planning, and the targets with at least 90 minutes in it, best first."""
     dark = _runs(ng["sun"] < -14)
-    if not dark: return []
+    if not dark: return 0, 0, []
     a, b = float(ng["unix"][dark[0][0]]), float(ng["unix"][dark[0][1]])
     if block and block[1] - block[0] >= 5400:   # stay inside the clear stretch
         a, b = max(a, block[0] - 1800), min(b, block[1] + 1800)
-    ok = [r for r in ok if min(b, r["end"]) - max(a, r["start"]) >= 5400]
+    return a, b, [r for r in results if r["fits_filter"] and r["hours"] >= 1.5 and r["flag"] not in ("hidden", "done")
+                  and min(b, r["end"]) - max(a, r["start"]) >= 5400]
+
+def alternates(results, ng, seq, block=None, limit=3):
+    """The next best targets for the same hours, each with the time it is well placed."""
+    a, b, ok = _openings(results, ng, block)
+    taken = {s["id"] for s in seq}
+    floor = max((r["score"] for r in ok), default=0) * 0.5
+    return [{"id": r["id"], "start": max(a, r["start"]), "end": min(b, r["end"])} for r in ok if r["id"] not in taken and r["score"] >= floor][:limit]
+
+def sequence(results, ng, block=None, rotator=False):
+    """Lead target plus the best partner for any dark time it leaves open.
+    Only targets that suit the filters in use. Without a rotator, partners at the lead's camera angle are preferred."""
+    a, b, ok = _openings(results, ng, block)
     if not ok: return []
     lead = ok[0]
     ls, le = max(a, lead["start"]), min(b, lead["end"])
