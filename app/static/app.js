@@ -203,7 +203,7 @@ function timeline(d) {
   const rows = [], bar = (s, r) => {
     const t = d.targets.find(x => x.id === s.id), from = s.from ?? s.start, to = s.to ?? s.end, l = X(from) / 10, w = X(to) / 10 - l, pc = u => (u - from) / (to - from) * 100;
     const when = `${s.alt ? 'Also good: ' : s.prime ? 'Prime target: ' : ''}${esc(fullName(t))}, well placed ${clock(from)} to ${clock(to)}${s.alt ? '' : `. Suggested ${clock(s.start)} to ${clock(s.end)}`}`;
-    return `<button data-id="${s.id}" class="${s.alt ? 'alt' : ''}" title="${when}${s.turn ? '. Turn the camera first' : ''}" style="--r:${r};left:${l}%;width:calc(${w}% - 3px)" aria-label="${when}">${s.alt ? '' : `<i class="slot" style="left:${pc(s.start)}%;width:${pc(s.end) - pc(s.start)}%"></i>`}${band(t)}${s.prime ? `<b class="pt ${nick(t).length > 9 ? 'long' : ''}">${STAR}<em>Prime target</em></b>` : ''}<span>${esc(nick(t))}</span></button>`;
+    return `<button data-id="${s.id}" class="${s.alt ? 'alt' : ''}" title="${when}${s.turn ? '. Turn the camera first' : ''}" style="--r:${r};left:${l}%;width:calc(${w}% - 3px)" aria-label="${when}">${s.alt ? '' : `<i class="slot" style="left:${pc(s.start)}%;width:${pc(s.end) - pc(s.start)}%"></i>`}${band(t)}${s.prime ? `<b class="pt">${STAR}<em>Prime target</em></b>` : ''}<span>${esc(nick(t))}</span></button>`;
   };
   for (const s of [...d.sequence, ...(d.alternates || []).map(x => ({ ...x, alt: true }))]) {
     const from = s.from ?? s.start, to = s.to ?? s.end, free = l => l.every(x => from >= (x.to ?? x.end) - 60 || to <= (x.from ?? x.start) + 60);
