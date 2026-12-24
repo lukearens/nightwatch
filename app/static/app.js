@@ -178,6 +178,7 @@ function hourly(d) {
   const clear = h => h.cloud <= 35 && (h.precip || 0) < 30, name = u => px * step >= 42 ? hr(u) : hr(u).replace(' ', '').toLowerCase().replace('m', '');
   return `<div class="wx-cols num">${hs.map(h => `<button data-t="${h.t}" class="${h.t >= s - 1800 && h.t <= f + 1800 ? '' : 'dusk'}" style="left:${(h.t - half - a) / (b - a) * 100}%;width:${half * 2 / (b - a) * 100}%" aria-label="${hr(h.t)}, ${WX[wxKind(h)].toLowerCase()}, ${h.cloud}% cloud${h.temp == null ? '' : `, ${F(h.temp)}`}${h.wind == null ? '' : `, wind ${mph(h.wind)}`}"><span>${name(h.t)}</span>${wxSVG(wxKind(h))}<b class="${clear(h) ? 'ok' : ''}" style="--c:${(.08 + h.cloud / 100 * .42).toFixed(2)}">${h.cloud}</b><span>${h.temp == null ? '' : Math.round(h.temp * 9 / 5 + 32) + '°'}</span><span>${h.wind == null ? '' : Math.round(h.wind * .6214)}</span></button>`).join('')}</div>`;
 }
+const nick = t => t.name.replace(/ \(.*/, '').replace(/ Nebula$| Galaxy$| region$/i, '');
 /* What each cloud model expects, and whether they tell the same story */
 const AGREE = { agree: 'Cloud models agree', mostly: 'Cloud models mostly agree', split: 'Cloud models disagree' };
 function models(d) {
@@ -193,11 +194,11 @@ function timeline(d) {
   let stops = ''; for (let i = 0; i <= 24; i++) { const t = a + (b - a) * i / 24, j = Math.min(tr.sun.length - 1, Math.max(0, Math.round((t - tr.unix[0]) / 1800))); stops += `<stop offset="${i / 24}" stop-color="${col(tr.sun[j])}"/>`; }
   const mp = tr.unix.map((t, i) => [X(t), 54 - Math.max(0, tr.moon[i]) / 90 * 50]).filter(p => p[0] > -60 && p[0] < 1060);
   const cl = w.map(h => { const x = X(h.t - 1800), v = h.cloud / 100; return v < .05 ? '' : `<rect x="${x + 1}" y="0" width="${3600 / (b - a) * 1000 - 2}" height="${v * 54}" fill="#b9c6d6" opacity="${.14 + v * .4}"/>`; }).join('');
-  const seq = d.sequence.map(s => { const t = d.targets.find(x => x.id === s.id), l = X(s.start) / 10; return `<button data-id="${s.id}" title="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}" style="left:${l}%;width:calc(${X(s.end) / 10 - l}% - 2px)">${esc(t.name)}</button>`; }).join('');
+  const seq = d.sequence.map(s => { const t = d.targets.find(x => x.id === s.id), l = X(s.start) / 10; return `<button data-id="${s.id}" title="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}" style="left:${l}%;width:calc(${X(s.end) / 10 - l}% - 3px)" aria-label="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}">${band(t)}<span>${esc(nick(t))}</span></button>`; }).join('');
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
   <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div>${hourly(d)}
-  ${models(d)}
-  ${seq ? `<div class="tl-seq">${seq}</div>` : ''}<p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon${seq ? ', named bars a suggested run' : ''}.${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
+  ${seq ? `<div class="tl-seq">${seq}</div>` : ''}${models(d)}
+  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon${seq ? ', named bars a suggested run' : ''}.${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
 function setTime(u, instant) {

@@ -105,6 +105,8 @@ def test_model_agreement():
     assert r["models"][0]["clear"] == pytest.approx(ev["dark_hours"], abs=.1)
     assert run(gfs_hrrr=clear, gem_regional=clear, ecmwf_ifs=clear, gfs_global=gray)["level"] == "mostly"
     assert run(gfs_hrrr=clear, gem_regional=gray)["level"] == "split"
+    late = [0 if t < ev["dark_end"] - 3 * 3600 else 100 for t in ts]      # two see cloud before dawn, two do not
+    assert run(gfs_hrrr=late, gem_regional=clear, ecmwf_ifs=clear, gfs_global=late)["level"] == "mostly"
     assert run(gfs_hrrr=clear[:5] + [None] * (n - 5), gfs_global=clear) is None      # one stops partway, so nothing to compare
     assert weather.agreement({"hours": []}, ev) is None
 

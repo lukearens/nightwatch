@@ -43,8 +43,10 @@ def agreement(wx, ev):
         rows.append({"name": name, "clear": round(sum(c[i] <= CLEAR for i in dark) / len(dark) * (b - a) / 3600, 1),
                      "hours": [[t, x] for t, x in zip(m["t"], c) if ev["sunset"] - 3600 <= t <= ev["sunrise"] + 3600 and x is not None]})
     if len(rows) < 2: return None
-    same = sum(max(sum(v), len(v) - sum(v)) / len(v) for v in votes) / len(votes)
-    return {"level": "agree" if same >= .85 else "mostly" if same >= .7 else "split", "models": rows}
+    # Take every pair of models, every hour: how often do both say clear or both say cloudy?
+    n = len(rows)
+    same = sum(math.comb(sum(v), 2) + math.comb(n - sum(v), 2) for v in votes) / math.comb(n, 2) / len(votes)
+    return {"level": "agree" if same >= .85 else "mostly" if same >= .5 else "split", "models": rows}
 
 def parse_7timer(js):
     t0 = datetime.strptime(js["init"], "%Y%m%d%H").replace(tzinfo=timezone.utc).timestamp()
