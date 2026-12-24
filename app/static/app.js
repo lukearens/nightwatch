@@ -87,7 +87,7 @@ const spark = (t, d) => {
 const needs = t => t.need == null ? 'not up tonight' : t.logged ? `${H(t.logged)} logged, ${H(t.need)} goal` : `${t.clear_hours != null ? H(t.clear_hours) + ' clear' : H(t.hours) + ' up'}, needs ${H(t.need)}`;
 function matches() {
   const q = S.q.trim().toLowerCase().replace(/\s+/g, '');
-  return S.data.targets.filter(t => (q || (t.score > 0 && t.hours > 0 && t.flag !== 'hidden'))
+  return S.data.targets.filter(t => (q || (t.fits_filter && t.score > 0 && t.hours > 0 && t.flag !== 'hidden'))
     && (!S.kind || (S.kind === 'cluster' ? /cluster|globular/.test(t.kind) : S.kind === 'nebula' ? /emission|snr|planetary/.test(t.kind) : S.kind === 'dust' ? /reflection|dark/.test(t.kind) : S.kind === 'wide' ? t.kind === 'milky way' : t.kind === S.kind))
     && (!S.gems || !t.show) && (!S.mine || t.flag === 'favorite') && (!q || (t.ref + t.name + t.kind).toLowerCase().replace(/\s+/g, '').includes(q)));
 }
@@ -124,6 +124,9 @@ function renderList() {
   box.innerHTML = (rest.length ? listHead() : '') + rest.slice(0, S.shown).map(rowHTML).join('') || (hero ? '' : `<p class="empty">${S.mine && !S.data.targets.some(t => t.flag === 'favorite') ? 'Your list is empty. Add targets from the Targets page.' : 'Nothing matches. Clear the search or pick a different filter.'}</p>`);
   $('#more').hidden = rest.length <= S.shown;
   $('#more').textContent = `Show ${Math.min(20, rest.length - S.shown)} more of ${rest.length - S.shown}`;
+  /* What the filter choice leaves out, and the best of it, so it is easy to tell when a swap is worth it */
+  const out = S.data.targets.filter(t => !t.fits_filter && t.score > 0 && t.hours > 0 && !['hidden', 'done'].includes(t.flag)), top = out[0], n = $('#fnote'); n.hidden = !top || !!S.q;
+  if (top) n.textContent = `${out.length} ${out.length === 1 ? 'target is' : 'targets are'} left out because ${out.length === 1 ? 'it needs' : 'they need'} a different filter. The best is ${top.name.replace(/ \(.*/, '')}, which scores ${Math.round(top.score)} ${top.filter_id === 'none' ? 'without a filter' : `with the ${top.filter}`}.`;
   wirePics($('.rest'));
   S.dome?.setTargets(all.slice(0, 24)); markFocus();
 }
@@ -194,7 +197,7 @@ function timeline(d) {
   let stops = ''; for (let i = 0; i <= 24; i++) { const t = a + (b - a) * i / 24, j = Math.min(tr.sun.length - 1, Math.max(0, Math.round((t - tr.unix[0]) / 1800))); stops += `<stop offset="${i / 24}" stop-color="${col(tr.sun[j])}"/>`; }
   const mp = tr.unix.map((t, i) => [X(t), 54 - Math.max(0, tr.moon[i]) / 90 * 50]).filter(p => p[0] > -60 && p[0] < 1060);
   const cl = w.map(h => { const x = X(h.t - 1800), v = h.cloud / 100; return v < .05 ? '' : `<rect x="${x + 1}" y="0" width="${3600 / (b - a) * 1000 - 2}" height="${v * 54}" fill="#b9c6d6" opacity="${.14 + v * .4}"/>`; }).join('');
-  const seq = d.sequence.map(s => { const t = d.targets.find(x => x.id === s.id), l = X(s.start) / 10; return `<button data-id="${s.id}" title="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}" style="left:${l}%;width:calc(${X(s.end) / 10 - l}% - 3px)" aria-label="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}">${band(t)}<span>${esc(nick(t))}</span></button>`; }).join('');
+  const seq = d.sequence.map(s => { const t = d.targets.find(x => x.id === s.id), l = X(s.start) / 10; return `<button data-id="${s.id}" title="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}${s.turn ? '. Turn the camera first' : ''}" style="left:${l}%;width:calc(${X(s.end) / 10 - l}% - 3px)" aria-label="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}">${band(t)}<span>${esc(nick(t))}</span></button>`; }).join('');
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
   <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div>${hourly(d)}
   ${seq ? `<div class="tl-seq">${seq}</div>` : ''}${models(d)}
@@ -226,9 +229,10 @@ function play(on) {
 }
 let toggling = false;
 async function toggleFilter(id) {
-  if (toggling) return; const g = S.data.gear, on = g.filters.filter(f => f.id === id ? !f.on : f.on).map(f => f.id);
+  if (toggling) return; const g = S.data.gear, on = g.wheel ? g.filters.filter(f => f.id === id ? !f.on : f.on).map(f => f.id) : [id];
+  if (!g.wheel && g.filters.find(f => f.id === id).on) return;
   if (!on.length) return toast('Keep at least one on');
-  toggling = true; $('#ff').classList.add('busy'); $(`#ff [data-f="${id}"]`).setAttribute('aria-pressed', on.includes(id));
+  toggling = true; $('#ff').classList.add('busy'); $$('#ff [data-f]').forEach(b => b.setAttribute('aria-pressed', on.includes(b.dataset.f)));
   try { await api(`api/rig/${g.id}/filters`, 'PUT', { on }); compareCache = {}; await load(); } catch (e) { toast(e.message); }
   toggling = false; if (S.tab === 'tonight') { renderTonight(); $(`#ff [data-f="${id}"]`)?.focus({ preventScroll: true }); }
 }
@@ -241,10 +245,10 @@ function renderTonight() {
    <section class="side"><div class="verdict"><h1><i class="state ${d.verdict.status}"></i>${esc(d.verdict.title)}</h1><p>${esc(verdictText(d))}</p>
    <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>Clear</dt><dd>${d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl></div>
    <dl class="wx-sum num" aria-label="Weather while it is dark">${weatherSummary(d)}</dl>
-   <div class="rest"><div id="hero"></div><div class="filters">${d.gear.filters.length > 1 ? `<div class="fset" id="ff" role="group" aria-label="Filters you have with you">${d.gear.filters.map(f => `<button data-f="${f.id}" aria-pressed="${f.on}"><i aria-hidden="true"></i>${esc(f.name)}</button>`).join('')}</div>` : ''}
+   <div class="rest"><div id="hero"></div><div class="filters">${d.gear.filters.length > 1 ? `<div class="fset ${d.gear.wheel ? '' : 'one'}" id="ff" role="group" aria-label="${d.gear.wheel ? 'Filters in the wheel' : 'Filter on the camera'}">${d.gear.filters.map(f => `<button data-f="${f.id}" aria-pressed="${f.on}"><i aria-hidden="true"></i>${esc(f.name)}</button>`).join('')}</div>` : ''}
    <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
    <button class="btn ${S.mine ? 'on' : ''}" id="mine" aria-pressed="${S.mine}">My list</button><button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
-   ${dotKey()}<div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
+   ${dotKey()}<p class="fnote" id="fnote"></p><div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
   S.dome = new Dome($('.dome canvas'), d, id => focusTarget(id, true), calm);
   renderList();
   $('#scrub').addEventListener('input', ev => { play(false); setTime(+ev.target.value, true); });
@@ -292,7 +296,7 @@ function renderSheet(t) {
   // Until mid afternoon, a new log entry is most likely about last night
   const lastNight = new Date(Date.now() - 15 * 3600e3).toLocaleDateString('en-CA', { timeZone: tz() });
   const far = F.score === 0, mosaic = P[0] * P[1] > 1;
-  const turn = far ? '' : F.angle === 90 ? ' Keep the camera level, with the long side running east to west.' : ` Turn the camera ${F.angle === 0 ? 'upright, with the long side running north to south' : `so its long side is at ${F.angle}°, measured from north toward east`}.${!mosaic && F.level_fill > 1.05 ? ' Kept level, the target would run past the edges.' : ''} Check the angle with a plate solve, and shoot new flats after turning it.`;
+  const turn = far ? '' : F.angle === 90 ? ' Keep the camera level, with the long side running east to west.' : `${d.gear.rotator ? ' Set the rotator' : ' Turn the camera'} ${F.angle === 0 ? 'upright, with the long side running north to south' : `so its long side is at ${F.angle}°, measured from north toward east`}.${!mosaic && F.level_fill > 1.05 ? ' Kept level, the target would run past the edges.' : ''} Check the angle with a plate solve, and shoot ${d.gear.rotator ? 'flats at the same angle' : 'new flats after turning it'}.`;
   sheet.innerHTML = `<div class="grab"></div><button class="close" aria-label="Close"><svg viewBox="0 0 18 18"><path d="M3 3l12 12M15 3L3 15"/></svg></button>
   <div class="frame" style="--ar:${t.photo ? 1.5 : (W / Hh).toFixed(3)}">${pic(t, 'frame', 150, Math.round(150 * Hh / W))}${t.photo ? '<span class="tag">Your photo</span>' : `<svg class="outline" viewBox="0 0 ${W} ${Hh}" aria-hidden="true">${t.rough ? '' : `<ellipse cx="${W / 2}" cy="${Hh / 2}" rx="${t.w / 2}" ry="${t.h / 2}" transform="rotate(${90 - t.pa + F.up} ${W / 2} ${Hh / 2})" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`}</svg><span class="north" title="North"><svg viewBox="0 0 34 34" aria-label="North arrow" role="img"><g transform="rotate(${F.up} 17 17)"><path d="M17 29V13m-4 5 4-6 4 6"/><text x="17" y="9" text-anchor="middle" transform="rotate(${-F.up} 17 6)">N</text></g></svg></span><span class="tag num">Your frame: ${(W / 60).toFixed(1)}° x ${(Hh / 60).toFixed(1)}°, camera ${F.angle === 90 ? 'level' : F.angle === 0 ? 'upright' : `at ${F.angle}°`}${t.rough ? '' : '<br>Dashed line: rough edge of the target'}</span>`}</div>
   <div class="body"><h2 id="sheet-title">${esc(t.name)}</h2><p class="sub num">${t.ref && t.ref !== t.name ? esc(t.ref) + ', ' : ''}${kindName(t.kind)}, ${size(t.w, t.h)}${t.mag ? `, mag ${t.mag}` : ''}</p>

@@ -160,12 +160,15 @@ class Camera(Item):
 class Filter(Item):
     bw: float = Field(ge=1, le=100)
 
+class Extra(Item):
+    role: Literal["", "wheel", "rotator"] = ""       # what the planner should know about it
+
 class Kit(BaseModel):
     optics: list[Optic] = Field(min_length=1, max_length=100)
     reducers: list[Reducer] = Field(max_length=50)
     cameras: list[Camera] = Field(min_length=1, max_length=100)
     filters: list[Filter] = Field(max_length=50)
-    extras: list[Item] = Field(max_length=100)
+    extras: list[Extra] = Field(max_length=100)
 
 class RigFilter(BaseModel):
     id: str
@@ -244,7 +247,7 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
         res = engine.evaluate(s, st, d, wx, logged, flags)
         ev = engine.events(ng)
         v = weather.verdict(wx, ev, s["gear"]["gust_limit"])
-        return ng, res, ev, v, engine.sequence(res, ng, v.get("block"))
+        return ng, res, ev, v, engine.sequence(res, ng, v.get("block"), s["gear"]["rotator"])
     ng, res, ev, verdict, seq = await asyncio.to_thread(work)
     mine = my_photos()
     for r in res: r["photo"] = mine.get(r["id"])
@@ -314,7 +317,7 @@ async def compare(day: Optional[date] = None):
             known = hours is not None
             if not known: hours = ev["dark_hours"]
             gain = engine.speed_gain(res, base)
-            best = next((r for r in res if r["flag"] not in ("hidden", "done") and r["score"] > 0), None)
+            best = next((r for r in res if r["fits_filter"] and r["flag"] not in ("hidden", "done") and r["score"] > 0), None)
             rows.append({"id": x["id"], "name": x["name"], "bortle": x["bortle"], "sqm": x["sqm"], "tz": x["tz"],
                          "drive_min": x.get("drive_min"), "notes": x.get("notes", ""), "verdict": v, "events": ev,
                          "hours": hours, "known": known, "gain": gain, "worth": round(hours * (gain["all"] or 0), 1),

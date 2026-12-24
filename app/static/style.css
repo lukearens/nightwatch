@@ -96,6 +96,8 @@ svg{display:block}
 .cm-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:var(--maybe)}.cm-dot.agree{background:var(--go)}.cm-dot.split{background:var(--no)}
 @media(hover:hover){.cm-top:hover{background:var(--raised)}}
 .cm-row{margin-top:3px;font-size:12px;color:var(--dim)}.cm-row>span{display:block;line-height:15px}.cm-row>div{position:relative;height:13px}.cm-row i{position:absolute;top:0;bottom:0;border-radius:4px;border:solid transparent;border-width:0 1px;background:rgba(185,198,214,var(--c)) padding-box}.cm-row i.ok{background-color:rgba(44,197,130,.6)}.cm-row .dusk{opacity:.5}
+.fset.one i{border-radius:50%}
+.fnote{color:var(--dim);font-size:13.5px;margin:0 0 12px;max-width:none}.link{color:var(--star);font-weight:550;padding:4px 0}.link:hover{text-decoration:underline}
 .hero{display:block;width:100%;text-align:left;border-radius:20px;overflow:hidden;background:var(--panel);position:relative;transition:transform .5s var(--ease)}
 .hero .pic{aspect-ratio:3/1.65;position:relative;overflow:hidden}
 .hero .pic img,.hero .pic .ph{transition:opacity .6s,transform 1.2s var(--ease)}

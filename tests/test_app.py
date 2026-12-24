@@ -6,6 +6,14 @@ import httpx, numpy as np, pytest
 from fastapi.testclient import TestClient
 from app import engine as e, main, weather
 HOME, DARK = e.DEFAULTS["sites"]
+WHEEL = {"id": "efw", "name": "Wheel", "role": "wheel"}
+def with_extras(*extra, on=(True, True)):
+    """The default rig plus a filter wheel, a rotator, or neither."""
+    k, r = copy.deepcopy(e.DEFAULTS["kit"]), copy.deepcopy(e.DEFAULTS["rigs"][0])
+    k["extras"] += extra; r["extras"] += [x["id"] for x in extra]
+    for f, v in zip(r["filters"], on): f["on"] = v
+    return {**e.DEFAULTS, "gear": main.kit.resolve(k, r)}
+BOTH = with_extras(WHEEL)
 W = {"x-nightwatch": "1"}
 
 def by(res): return {r["id"]: r for r in res}
@@ -28,15 +36,15 @@ def test_altaz_matches_astropy():
     assert np.abs(c.alt.deg - ng["alt"][:, k]).max() < .05
 
 def test_moon_and_site_effects():
-    full, new = (by(e.evaluate(e.DEFAULTS, HOME, d)) for d in (date(2026, 12, 23), date(2027, 1, 7)))
-    dark = by(e.evaluate(e.DEFAULTS, DARK, date(2027, 1, 7)))
+    full, new = (by(e.evaluate(BOTH, HOME, d)) for d in (date(2026, 12, 23), date(2027, 1, 7)))
+    dark = by(e.evaluate(BOTH, DARK, date(2027, 1, 7)))
     assert full["ngc7023"]["moon_eff"] < .8 and new["ngc7023"]["moon_eff"] > .99
     r = new["ldn1235"]["ref_hours"]
     assert r["home"] > 8 * r["dark"]
     assert dark["m33"]["need"] < new["m33"]["need"]
 
 def test_bright_moon_lowers_broadband():
-    near = lambda day, site=HOME: by(e.evaluate(e.DEFAULTS, site, day))
+    near = lambda day, site=HOME: by(e.evaluate(BOTH, site, day))
     full, new = near(date(2026, 12, 23)), near(date(2027, 1, 7))
     drop = lambda k: full[k]["score"] / new[k]["score"]
     assert drop("m81") < .55 and drop("m42") > .8 and drop("m81") < drop("ngc869") < 1
@@ -59,12 +67,12 @@ def test_optics_and_mosaic():
 def test_horizon_blocks():
     s = copy.deepcopy(HOME); s["horizon"] = [[0, 0], [90, 0], [135, 70], [225, 70], [270, 0]]
     d = date(2027, 1, 7)
-    assert by(e.evaluate(e.DEFAULTS, s, d))["m42"]["hours"] < by(e.evaluate(e.DEFAULTS, HOME, d))["m42"]["hours"]
+    assert by(e.evaluate(BOTH, s, d))["m42"]["hours"] < by(e.evaluate(BOTH, HOME, d))["m42"]["hours"]
 
 @pytest.mark.parametrize("day", [date(2026, 6, 21), date(2027, 3, 14), date(2026, 11, 1)])
 def test_every_night_evaluates(day):
     for s in (HOME, {**HOME, "lat": 69.6, "lon": 18.9, "tz": "Europe/Oslo"}):
-        ng = e.site_night(s, day); res = e.evaluate({**e.DEFAULTS, "sites": [s]}, s, day)
+        ng = e.site_night(s, day); res = e.evaluate({**BOTH, "sites": [s]}, s, day)
         json.dumps([res, e.events(ng), e.sequence(res, ng)], allow_nan=False)
 
 def hours(a, b, cloud, **k):
@@ -80,7 +88,7 @@ def test_verdicts():
 def test_forecast_steers_the_plan():
     d = date(2026, 12, 23); ng = e.site_night(HOME, d); ev = e.events(ng)
     wx = {"hours": hours(ev["sunset"] - 9e3, ev["sunrise"] + 9e3, lambda t: 0 if t > ev["dark_end"] - 4 * 3600 else 100)}
-    res = e.evaluate(e.DEFAULTS, HOME, d, wx); block = weather.verdict(wx, ev, 35)["block"]
+    res = e.evaluate(BOTH, HOME, d, wx); block = weather.verdict(wx, ev, 35)["block"]
     assert by(res)["m42"]["score"] < by(res)["m81"]["score"]
     seq = e.sequence(res, ng, block)
     assert seq and all(s["start"] >= block[0] - 1800 for s in seq)
@@ -216,11 +224,30 @@ def test_rig_physics():
 def test_best_filter_and_toggles():
     d = date(2027, 1, 7); run = lambda *f: e.evaluate(rig(f), HOME, d)
     both = by(run(NONE, ULT)); assert both["ic1805"]["filter"] == "L-Ultimate" and both["m101"]["filter"] == "No filter"
-    off = by(run(NONE, (*ULT[:3], False))); assert off["ic1805"]["filter"] == "No filter"
+    off = by(run(NONE, (*ULT[:3], False))); assert off["ic1805"]["filter"] == "L-Ultimate"
     assert {f["id"]: f["need"] for f in off["ic1805"]["filters"]} == {f["id"]: f["need"] for f in both["ic1805"]["filters"]}   # still shown for comparison
-    only = run((*NONE[:3], False), ULT); assert {r["filter"] for r in only} == {"L-Ultimate"}
-    assert by(only)["m101"]["need"] > 5 * both["m101"]["need"]                                # galaxies suffer through a dual band
+    only = by(run((*NONE[:3], False), ULT))
+    assert only["ic1805"]["fits_filter"] and only["m42"]["fits_filter"] and not only["m101"]["fits_filter"]
+    assert only["m101"]["need"] == both["m101"]["need"] and "better without a filter" in only["m101"]["why"]      # planned with what would suit it
+    assert not off["ic1805"]["fits_filter"] and off["m42"]["fits_filter"] and off["m101"]["fits_filter"]
+    assert all(r["fits_filter"] for r in both.values()) and all(r["fits_filter"] for r in run(NONE))
     three = by(run(NONE, ULT, ("x", 7, 300, True)))["ic1805"]; assert three["filter"] == "L-Ultimate" and len(three["filters"]) == 3
+
+def test_wheel_and_rotator():
+    on = lambda s: [f["id"] for f in s["gear"]["filters"] if f["on"]]
+    assert on(with_extras()) == ["l-ultimate"] and on(with_extras(on=(True, False))) == ["none"] and on(BOTH) == ["none", "l-ultimate"]
+    d = date(2027, 1, 7); ng = e.site_night(HOME, d)
+    for s, dual in ((with_extras(), True), (with_extras(on=(True, False)), None)):      # one filter, so everything planned suits it
+        res = e.evaluate(s, HOME, d); seq = e.sequence(res, ng)
+        assert seq and all(by(res)[x["id"]]["fits_filter"] and by(res)[x["id"]]["filter_id"] == on(s)[0] for x in seq)
+    r = lambda i, score, a, b, angle: {"id": i, "score": score, "start": a, "end": b, "hours": (b - a) / 3600, "flag": None, "fits_filter": True, "frame": {"angle": angle}}
+    dark = ng["unix"][ng["sun"] < -14]; a, b = float(dark[0]), float(dark[-1]); mid = (a + b) / 2
+    rows = [r("lead", 90, a, mid, 90), r("tilted", 80, mid, b, 35), r("level", 60, mid, b, 90)]
+    assert [x["id"] for x in e.sequence(rows, ng)] == ["lead", "level"] and [x["id"] for x in e.sequence(rows, ng, rotator=True)] == ["lead", "tilted"]
+    assert [x["turn"] for x in e.sequence(rows[:2], ng)] == [False, True]
+    turned = with_extras({"id": "caa", "name": "CAA", "role": "rotator"})["gear"]; assert turned["rotator"] and not turned["wheel"]
+    f = [(e.framing(t, turned), e.framing(t, BOTH["gear"])) for t in e.TARGETS]
+    assert sum(x["angle"] != y["angle"] for x, y in f) > 3 and all(x["fill"] <= y["fill"] * 1.09 for x, y in f if not y["mosaic"])
 
 def test_lenses():
     K = copy.deepcopy(e.DEFAULTS["kit"]); R = e.DEFAULTS["rigs"][0]
@@ -234,7 +261,7 @@ def test_lenses():
     assert e.filter_pass(5.4, 3) == 1 and .5 < e.filter_pass(2.8, 3) < .7 and e.filter_pass(1.4, 3) < .2
     r = by(e.evaluate({**e.DEFAULTS, "gear": g}, HOME, date(2027, 1, 7)))
     assert r["orion-the-whole-constellation"]["score"] > r["m57"]["score"]
-    assert by(e.evaluate(e.DEFAULTS, HOME, date(2027, 1, 7)))["summer-triangle"]["score"] == 0
+    assert by(e.evaluate(BOTH, HOME, date(2027, 1, 7)))["summer-triangle"]["score"] == 0
 
 def test_rigs_saved_and_switched(client):
     s = client.get("/api/settings").json(); save = lambda x: client.put("/api/settings", json=x, headers=W)
@@ -277,7 +304,7 @@ def test_old_settings_and_log_upgrade(client):
 
 def test_gear_library():
     lib = json.loads((main.STATIC / "gear.json").read_text())
-    model = {"optics": main.Optic, "reducers": main.Reducer, "cameras": main.Camera, "filters": main.Filter, "extras": main.Item}
+    model = {"optics": main.Optic, "reducers": main.Reducer, "cameras": main.Camera, "filters": main.Filter, "extras": main.Extra}
     assert set(lib) == set(model)
     for k, items in lib.items():
         assert len({x["name"] for x in items}) == len(items)

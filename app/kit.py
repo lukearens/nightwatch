@@ -51,9 +51,13 @@ def resolve(kit, rig):
         x = {"name": NONE_NAME, "bw": None} if f["id"] == NONE else find("filters", f["id"])
         filters.append({"id": f["id"], "name": x["name"], "bw": x["bw"], "sub": f["sub"], "on": f["on"]})
     if not any(f["on"] for f in filters): filters[0]["on"] = True
+    roles = {find("extras", i).get("role") for i in rig.get("extras") or []}
+    if "wheel" not in roles:        # one filter on the camera all night. If several are marked, the narrowest wins.
+        keep = min((f for f in filters if f["on"]), key=lambda f: f["bw"] or math.inf)
+        for f in filters: f["on"] = f is keep
     return {"id": rig["id"], "name": rig["name"], "optic": o["name"], "camera": cam["name"], "aperture": aperture, "focal": focal,
             "obstruction": o.get("obstruction") or 0, "reducer": red["factor"] if red else 1, **{k: cam[k] for k in SPEC},
-            "filters": filters, "gust_limit": rig["gust_limit"]}
+            "filters": filters, "gust_limit": rig["gust_limit"], "wheel": "wheel" in roles, "rotator": "rotator" in roles}
 
 def problem(kit, rigs):
     """Why this library cannot be saved, or None."""

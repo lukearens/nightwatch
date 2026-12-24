@@ -218,7 +218,9 @@ def framing(t, gear):
     best = min(turns, key=tight)
     # An odd angle is a chore to set by hand, so try level, then upright, then square with the target
     if tight(best) <= 1.05:
-        limits = ((90, 0.8), (0, 0.8), (along, min(0.95, tight(90))))
+        # With a rotator any angle is easy, so level and upright only win when the target is small in the frame.
+        easy = 0.5 if gear.get("rotator") else 0.8
+        limits = ((90, easy), (0, easy), (along, min(0.95, tight(90))))
         angle = next((a for a, most in limits if tight(a) <= max(most, tight(best) * 1.08)), best)
     else:       # too big for one frame, so save panels
         best = min(turns, key=lambda a: (math.prod(panels(a)), tight(a)))
@@ -280,6 +282,9 @@ def moon_glare(ng):
 # out color, above all in a city where the sky is bright anyway. Star clusters cope better.
 MOON_COST, MOON_COST_CLUSTER = .45, .25
 
+# A target suits a filter if it takes at most this many times longer than with the best filter the rig has
+FILTER_SLACK = 2.5
+
 def evaluate(settings, site, day, wx=None, logged=None, flags=None):
     logged, flags = logged or {}, flags or {}
     gear = settings["gear"]
@@ -297,8 +302,16 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
     everywhere = live_sites(settings) + ([site] if site.get("archived") else [])
     by_filter = {f["id"]: {s["id"]: _reference_hours(gear, f, s) for s in everywhere} for f in gear["filters"]}
     on = [f["id"] for f in gear["filters"] if f["on"]]
-    refs = {s["id"]: np.min([by_filter[f][s["id"]] for f in on], axis=0) for s in everywhere}
-    order = {f: n for n, f in enumerate(on)}
+    # Which filters to plan each target with. If the ones in use do not suit it, plan it with whatever would.
+    fits, pool = [], []
+    for i, t in enumerate(TARGETS):
+        works = [f["id"] for f in gear["filters"] if is_dual(t) or not f["bw"]]
+        ref = lambda f: by_filter[f][site["id"]][i]
+        ready = [f for f in on if f in works]
+        fits.append(bool(ready and min(map(ref, ready)) <= FILTER_SLACK * min(map(ref, works))))
+        pool.append(ready if fits[-1] else works or [f["id"] for f in gear["filters"]])
+    refs = {s["id"]: np.array([min(by_filter[f][s["id"]][i] for f in p) for i, p in enumerate(pool)]) for s in everywhere}
+    order = {f["id"]: n for n, f in enumerate(gear["filters"])}
     results = []
     for i, t in enumerate(TARGETS):
         d = is_dual(t)
@@ -309,7 +322,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
             f_use = visible[i] & f_dark
             got = float((np.minimum(total[i], 1 / floor_hours(t)) * f_use).sum() * dt)
             options.append((got, -float(by_filter[f["id"]][site["id"]][i]), f, total, r_ha, r_o3, clean, f_dark, f_use))
-        _, _, filt, total, rha, ro3, clean, dark, use = max((o for o in options if o[2]["on"]), key=lambda o: (round(o[0], 4), o[1], -order[o[2]["id"]]))
+        _, _, filt, total, rha, ro3, clean, dark, use = max((o for o in options if o[2]["id"] in pool[i]), key=lambda o: (round(o[0], 4), o[1], -order[o[2]["id"]]))
         hours = float(use.sum() * dt)
         rate = total[i]
         ideal = float((clean[i] * use).sum())
@@ -344,7 +357,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
             **t, "score": round(float(min(score, 100)), 1), "hours": round(hours, 1),
             "clear_hours": round(float((use * clear).sum() * dt), 1) if clear is not None else None,
             "need": round(need, 1) if need else None, "progress": round(frac, 3),
-            "filter": filt["name"], "filter_id": filt["id"], "dual": d,
+            "filter": filt["name"], "filter_id": filt["id"], "fits_filter": fits[i], "dual": d,
             "filters": [{"id": o[2]["id"], "need": round(float(o[8].sum() * dt) / o[0], 1) if o[0] > 1e-4 else None, "ref": round(-o[1], 1)} for o in options],
             "need_ha": _need(rha[i], use), "need_o3": _need(ro3[i], use) if t["o3"] >= 0.12 * t["ha"] else None,
             "moon_eff": round(moon_eff, 2), "moon_glow": round(glow, 2), "speed": round(speed, 5),
@@ -369,6 +382,7 @@ def _need(rate, use):
 def reasons(r, site, settings, illum):
     out = []
     f = r["frame"]
+    if not r["fits_filter"]: out.append("better without a filter" if not r["dual"] or r["filter_id"] == "none" else f"needs the {r['filter']}")
     if f["score"] == 0: out.append("far bigger than this frame")
     elif f["mosaic"]: out.append(f"needs a {f['panels'][0]}x{f['panels'][1]} mosaic")
     elif f["fill"] < 0.08: out.append("tiny in this frame")
@@ -388,9 +402,10 @@ def reasons(r, site, settings, illum):
     if r["season"] == "rising": out.append("better next month")
     return out[:3]
 
-def sequence(results, ng, block=None):
-    """Lead target plus the best partner for any dark time it leaves open."""
-    ok = [r for r in results if r["hours"] >= 1.5 and r["flag"] not in ("hidden", "done")]
+def sequence(results, ng, block=None, rotator=False):
+    """Lead target plus the best partner for any dark time it leaves open.
+    Only targets that suit the filters in use. Without a rotator, partners at the lead's camera angle are preferred."""
+    ok = [r for r in results if r["fits_filter"] and r["hours"] >= 1.5 and r["flag"] not in ("hidden", "done")]
     if not ok: return []
     dark = _runs(ng["sun"] < -14)
     if not dark: return []
@@ -402,15 +417,19 @@ def sequence(results, ng, block=None):
     lead = ok[0]
     ls, le = max(a, lead["start"]), min(b, lead["end"])
     out = [(lead["id"], ls, le)]
+    def turned(r):      # would the camera need turning by hand after the lead?
+        gap = abs(r["frame"]["angle"] - lead["frame"]["angle"]) % 180
+        return min(gap, 180 - gap) > 10
     for lo, hi in ((a, ls), (le, b)):
         if hi - lo < 1.5 * 3600: continue
         best, val = None, 0
         for r in ok[1:]:
             s, e = max(lo, r["start"]), min(hi, r["end"])
-            v = r["score"] * min(1, max(0, e - s) / (hi - lo))
+            v = r["score"] * min(1, max(0, e - s) / (hi - lo)) * (1 if rotator or not turned(r) else 0.5)
             if e - s >= 5400 and v > val: best, val = (r["id"], s, e), v
         if best: out.append(best)
-    return [{"id": i, "start": s, "end": e} for i, s, e in sorted(out, key=lambda q: q[1])]
+    by_id = {r["id"]: r for r in ok}
+    return [{"id": i, "start": s, "end": e, "turn": not rotator and turned(by_id[i])} for i, s, e in sorted(out, key=lambda q: q[1])]
 
 def events(ng):
     """Sunset, darkness, dawn and Moon crossings, interpolated between samples."""

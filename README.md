@@ -54,6 +54,16 @@ The weather under the timeline lines up with it hour by hour. Click an hour to m
 
 Below it, one line says whether four cloud models agree: HRRR (NOAA, detailed, two days), RDPS (Canada, regional, three days), ECMWF (Europe, global) and GFS (NOAA, global). It lists the clear hours each expects while it is dark. Click it to see them hour by hour. A model that does not reach the end of the night is left out. The verdict and target scores still use Open-Meteo's own pick, which is HRRR for the next two days in the United States.
 
+## Filter wheel and rotator
+Add these to a rig under "Mount and accessories" and the plan changes to match.
+
+- **No filter wheel:** you pick the one filter on the camera. Targets that would take over 2.5 times longer with it than with your best filter are left out of the list, the sky and the suggested run. A note above the list says how many, and names the best one.
+- **Filter wheel:** several filters can be on at once, each target uses the best of them, and the run may switch.
+- **No rotator:** the run prefers targets that share a camera angle.
+- **Rotator:** every target gets its best angle.
+
+The Outlook page always shows both kinds of target, since you can change filters between nights.
+
 ## Camera angle
 Each target shows the camera angle that fits it best in your frame, and the picture at the top is turned to match. Nightwatch says to keep the camera level when that already fits, since turning it by hand means new flats. Angles are for the long side of the sensor, measured from north toward east, and 180° more gives the same framing. Your plate solving app may count angles differently, so compare its picture with this one the first time.
 

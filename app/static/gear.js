@@ -3,7 +3,7 @@ let lib; const library = () => lib ??= fetch('gear.json').then(r => { if (!r.ok)
 export const CATS = [['optics', 'Scopes and lenses', 'scope or lens'], ['reducers', 'Reducers and extenders', 'reducer or extender'], ['cameras', 'Cameras', 'camera'], ['filters', 'Filters', 'filter'], ['extras', 'Mounts and accessories', 'mount or accessory']];
 const STOPS = [1.2, 1.4, 1.8, 2, 2.2, 2.5, 2.8, 3.2, 3.5, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 11];
 const MOUNTS = [['', 'Not sure, or it varies'], ['EF', 'Canon EF'], ['RF', 'Canon RF'], ['F', 'Nikon F'], ['Z', 'Nikon Z'], ['E', 'Sony E'], ['astro', 'Astronomy camera thread']];
-const KEYS = { optics: ['kind', 'focal', 'focal_max', 'aperture', 'fstop', 'fstop_max', 'obstruction', 'mount'], reducers: ['factor'], cameras: ['pixel', 'px_w', 'px_h', 'read_noise', 'qe', 'ha_pass', 'mono', 'mount'], filters: ['bw'], extras: [] };
+const KEYS = { optics: ['kind', 'focal', 'focal_max', 'aperture', 'fstop', 'fstop_max', 'obstruction', 'mount'], reducers: ['factor'], cameras: ['pixel', 'px_w', 'px_h', 'read_noise', 'qe', 'ha_pass', 'mono', 'mount'], filters: ['bw'], extras: ['role'] };
 /* Bodies each lens mount can reach, with an adapter if the mounts differ */
 const FITS = { EF: ['EF', 'RF', 'E', 'Z', 'astro'], F: ['F', 'Z', 'E', 'RF', 'astro'], RF: ['RF'], Z: ['Z'], E: ['E', 'Z'] };
 const r1 = x => +x.toFixed(1), byId = (l, id) => l.find(x => x.id === id);
@@ -26,7 +26,7 @@ function preview(o) {
   const [name, a, b] = refs.find(r => r[1] <= o.w * 1.15) || refs.at(-1), W = Math.max(o.w, a) * 1.12, H = Math.max(o.h, b) * 1.12;
   return `<svg viewBox="${-W / 2} ${-H / 2} ${W} ${H}" role="img" aria-label="Your frame next to ${name}"><defs><radialGradient id="pg"><stop offset="0" stop-color="#f2dcae"/><stop offset=".35" stop-color="#8d95c0" stop-opacity=".6"/><stop offset="1" stop-color="#7a8fc4" stop-opacity=".12"/></radialGradient></defs><ellipse rx="${a / 2}" ry="${b / 2}" fill="url(#pg)"/><rect x="${-o.w / 2}" y="${-o.h / 2}" width="${o.w}" height="${o.h}" fill="none" stroke="#f2c879" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><p class="num"><b>${deg(o.w)} x ${deg(o.h)}</b> at ${o.s.toFixed(2)}″ per pixel, ${Math.round(o.f)} mm f/${o.r.toFixed(1)}. Shown with the size of ${name}.</p>`;
 }
-const spec = { optics: o => o.kind === 'lens' ? `${o.focal_max ? `${o.focal} to ${o.focal_max}` : o.focal} mm f/${o.fstop}${o.fstop_max && o.fstop_max !== o.fstop ? ` to f/${o.fstop_max}` : ''}` : `${r1(o.aperture)} mm, ${Math.round(o.focal)} mm f/${r1(o.focal / o.aperture)}`, reducers: r => `${r.factor}x`, cameras: c => `${c.px_w} x ${c.px_h}, ${c.pixel} µm, ${c.mono ? 'mono' : 'color'}`, filters: f => `${f.bw} nm`, extras: () => '' };
+const spec = { optics: o => o.kind === 'lens' ? `${o.focal_max ? `${o.focal} to ${o.focal_max}` : o.focal} mm f/${o.fstop}${o.fstop_max && o.fstop_max !== o.fstop ? ` to f/${o.fstop_max}` : ''}` : `${r1(o.aperture)} mm, ${Math.round(o.focal)} mm f/${r1(o.focal / o.aperture)}`, reducers: r => `${r.factor}x`, cameras: c => `${c.px_w} x ${c.px_h}, ${c.pixel} µm, ${c.mono ? 'mono' : 'color'}`, filters: f => `${f.bw} nm`, extras: x => ({ wheel: 'filter wheel', rotator: 'rotator' })[x.role] || '' };
 const uses = (cat, id, rigs) => rigs.filter(r => cat === 'optics' ? r.optic === id : cat === 'cameras' ? r.camera === id : cat === 'reducers' ? r.reducer === id : cat === 'filters' ? r.filters.some(f => f.id === id) : r.extras.includes(id));
 const CLOSE = '<div class="grab"></div><button class="close" aria-label="Close"><svg viewBox="0 0 18 18"><path d="M3 3l12 12M15 3L3 15"/></svg></button>';
 const guarded = (toast, st) => () => { if (!st.dirty || Date.now() - st.warned < 5000) return true; st.warned = Date.now(); toast('Not saved yet. Close again to discard'); return false; };
@@ -49,7 +49,7 @@ export async function rigSheet(ctx, rig) {
     <label class="field">Camera<select name="camera"></select></label>
     <div class="rigview" id="rigview"></div><div id="hints"></div>
     <h3>Filters for this rig</h3><div id="rf"></div><select id="addf" aria-label="Add a filter"></select>
-    <h3>Mount and accessories</h3><div class="chips" id="rx"></div><select id="addx" aria-label="Add a mount or accessory"></select>
+    <h3>Mount and accessories</h3><div class="chips" id="rx"></div><select id="addx" aria-label="Add a mount or accessory"></select><p class="note" id="plan"></p>
     <label class="field" style="margin-top:26px">Name<input name="name" maxlength="80" value="${esc(g.name)}"></label>
     <div class="two"><label class="field">Gust limit, mph<input name="gust" type="number" step="any" inputmode="decimal" value="${Math.round(g.gust_limit * .6214)}"></label></div>
     <label class="field">Notes<textarea name="notes" rows="2" maxlength="1000">${esc(g.notes)}</textarea></label>
@@ -74,6 +74,8 @@ export async function rigSheet(ctx, rig) {
     $('#rf', sheet).innerHTML = g.filters.map((x, i) => `<div class="fline"><b>${x.id === 'none' ? 'No filter' : esc(get('filters', x.id).name)}</b><label><input data-sub="${i}" type="number" step="any" inputmode="decimal" value="${x.sub}" aria-label="Sub length in seconds"> s subs</label>${x.id === 'none' ? '<span></span>' : `<button type="button" data-rmf="${i}" aria-label="Remove ${esc(get('filters', x.id).name)}">Remove</button>`}</div>`).join('');
     $('#addf', sheet).innerHTML = `<option value="">Add a filter</option>${pick('filters', '', () => '', g.filters.map(x => x.id))}`; $('#addf', sheet).hidden = g.filters.length >= 8;
     $('#rx', sheet).innerHTML = g.extras.map((x, i) => `<button type="button" class="btn" data-rmx="${i}" aria-label="Remove ${esc(get('extras', x).name)}">${esc(get('extras', x).name)} <i aria-hidden="true">x</i></button>`).join('');
+    const has = k => g.extras.some(x => get('extras', x).role === k); st.wheel = has('wheel');
+    $('#plan', sheet).textContent = `${st.wheel ? 'Filter wheel: the plan can switch filters during the night.' : 'No filter wheel: you pick one filter for the night, and targets that do not suit it are left out.'} ${has('rotator') ? 'Rotator: every target gets its best camera angle.' : 'No rotator: the plan avoids turning the camera partway through.'}`;
     $('#addx', sheet).innerHTML = `<option value="">Add a mount or accessory</option>${pick('extras', '', () => '', g.extras)}`;
     if (!named) { const s = [o?.name, c?.name.replace(/^ZWO /, '')].filter(Boolean).join(' + '); el('name').value = (s + (s && red && !lens ? `, ${red.factor}x` : '') + (s && lens && o.focal_max && g.focal ? ` at ${g.focal}mm` : '')).slice(0, 80); }
     $$('[data-rmf]', sheet).forEach(b => b.onclick = () => { g.filters.splice(+b.dataset.rmf, 1); if (!g.filters.some(x => x.on)) g.filters[0].on = true; change(); $('#addf', sheet).focus(); });
@@ -104,7 +106,7 @@ export async function rigSheet(ctx, rig) {
       const own = (cat, id) => { if (!id?.startsWith('+')) return id; const had = k[cat].find(x => x.name === id.slice(1)); if (had) return had.id; const { group, ...x } = L[cat].find(y => y.name === id.slice(1)), nid = slug(x.name, k[cat].map(y => y.id)); k[cat].push({ id: nid, ...x }); return nid; };
       out.optic = own('optics', g.optic); out.camera = own('cameras', g.camera); out.reducer = own('reducers', g.reducer) || null; out.extras = g.extras.map(x => own('extras', x)); out.filters = g.filters.map(x => ({ ...x, id: own('filters', x.id) }));
       if (isNew) { out.id = slug(g.name, now.rigs.map(x => x.id)); await put({ ...now, rigs: [...now.rigs, out], active_rig: out.id }, `${g.name} added`); }
-      else { const live = byId(now.rigs, g.id); for (const x of out.filters) { const y = live?.filters.find(z => z.id === x.id); if (y) x.on = y.on; } if (!out.filters.some(x => x.on)) out.filters[0].on = true; await put({ ...now, rigs: now.rigs.map(x => x.id === g.id ? out : x) }, 'Rig saved'); }
+      else { const live = byId(now.rigs, g.id); for (const x of out.filters) { const y = live?.filters.find(z => z.id === x.id); if (y) x.on = y.on; } if (st.wheel && !live?.extras.some(x => byId(k.extras, x)?.role === 'wheel')) for (const x of out.filters) x.on = true; if (!out.filters.some(x => x.on)) out.filters[0].on = true; await put({ ...now, rigs: now.rigs.map(x => x.id === g.id ? out : x) }, 'Rig saved'); }
     } catch (x) { toast(x.message); }
     b.disabled = false;
   };
@@ -120,7 +122,7 @@ export async function itemSheet(ctx, cat, item) {
   const { $, esc, api, toast, sheet } = ctx, what = CATS.find(c => c[0] === cat)[2];
   let all, L; try { [all, L] = await Promise.all([api('api/settings'), library()]); } catch (e) { return toast(e.message); }
   const st = { dirty: false, warned: 0 }, have = all.kit[cat].map(x => x.name), used = item ? uses(cat, item.id, all.rigs) : [];
-  const blank = { optics: { kind: 'scope', obstruction: 0, mount: '' }, reducers: {}, cameras: { qe: 80, ha_pass: 100, mono: false, mount: 'astro' }, filters: {}, extras: {} }[cat];
+  const blank = { optics: { kind: 'scope', obstruction: 0, mount: '' }, reducers: {}, cameras: { qe: 80, ha_pass: 100, mono: false, mount: 'astro' }, filters: {}, extras: { role: '' } }[cat];
   let v = { name: '', ...blank, ...structuredClone(item || {}) };
   const N = (l, k, ph = '') => `<label class="field">${l}<input name="${k}" type="number" step="any" inputmode="decimal" value="${v[k] ?? ''}" placeholder="${ph}"></label>`;
   const S = (l, k, o) => `<label class="field">${l}<select name="${k}">${o.map(([a, b]) => `<option value="${a}" ${String(v[k] ?? '') === String(a) ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
@@ -128,7 +130,7 @@ export async function itemSheet(ctx, cat, item) {
     optics: () => S('Type', 'kind', [['scope', 'Telescope'], ['lens', 'Camera lens']]) + (v.kind === 'lens' ? `<div class="two">${N('Focal length, mm', 'focal')}${N('Long end, if it zooms', 'focal_max', 'none')}${N('Widest f-stop', 'fstop')}${N('Widest at the long end', 'fstop_max', 'same')}</div>${S('Lens mount', 'mount', MOUNTS.slice(0, 6))}` : `<div class="two">${N('Aperture, mm', 'aperture')}${N('Focal length, mm', 'focal')}${N('Center blocked, % of width', 'obstruction')}</div>`),
     reducers: () => N('Multiplies focal length by', 'factor', '0.75'),
     cameras: () => `<div class="two">${N('Pixel size, µm', 'pixel')}${N('Pixels wide', 'px_w')}${N('Pixels high', 'px_h')}${N('Read noise, e', 'read_noise')}${N('Peak QE, %', 'qe')}${N('Ha it lets in, %', 'ha_pass')}${S('Sensor', 'mono', [['false', 'Color'], ['true', 'Mono']])}${S('Mount', 'mount', MOUNTS)}</div><p class="note">An unmodified DSLR or mirrorless camera lets in about 25% of Ha. A modified or astronomy camera is close to 100%.</p>`,
-    filters: () => N('Width of each band, nm', 'bw') + '<p class="note">Use this for nebula filters. Shooting without one is always an option on every rig.</p>', extras: () => ''
+    filters: () => N('Width of each band, nm', 'bw') + '<p class="note">Use this for nebula filters. Shooting without one is always an option on every rig.</p>', extras: () => S('What it does', 'role', [['', 'Nothing that changes the plan'], ['wheel', 'Filter wheel'], ['rotator', 'Camera rotator']])
   })[cat]();
   const rest = L[cat].filter(x => !have.includes(x.name));
   ctx.showSheet(`item:${cat}:${item?.id || 'new'}`, () => {

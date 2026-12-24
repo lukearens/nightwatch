@@ -1,7 +1,7 @@
 /* The whole catalog, and the ones you want to shoot */
 const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const SEASONS = [['winter', 'Winter', [11, 0, 1]], ['spring', 'Spring', [2, 3, 4]], ['summer', 'Summer', [5, 6, 7]], ['fall', 'Fall', [8, 9, 10]]];
-const st = { season: '', mode: null, q: '', kind: '', sort: 'score', shown: 40 };
+const st = { season: '', mode: null, q: '', kind: '', sort: 'score', shown: 40, swap: false };
 
 /* Best months have at least 70% of the peak month's usable hours. Five usable hours is well placed in any month. */
 export function season(v, now) {
@@ -45,11 +45,13 @@ export function targetsPage(ctx) {
     let h;
     if (st.mode === 'mine') {
       const l = fit(mine()), later = l.filter(x => !x.s.now && !x.s.never).sort((a, b) => st.sort === 'score' || st.sort === 'season' ? a.s.wait - b.s.wait : 0);
-      h = group('Well placed now', l.filter(x => x.s.now)) + group('Coming up', later) + group('Not reachable from this site', l.filter(x => x.s.never)) + group('Done', fit(all.filter(x => x.t.flag === 'done')));
+      const suits = x => x.t.fits_filter;
+      h = group('Well placed now', l.filter(x => x.s.now && suits(x))) + group('Coming up', later.filter(suits)) + group('Needs a different filter', l.filter(x => !x.s.never && !suits(x))) + group('Not reachable from this site', l.filter(x => x.s.never)) + group('Done', fit(all.filter(x => x.t.flag === 'done')));
       if (!h) h = `<p class="empty">${mine().length ? 'Nothing on your list matches.' : 'Your list is empty. Switch to All and tap the plus on the ones you like.'}</p>`;
-    } else { const l = fit([...all]); const head = x => x.s.never ? 'Not reachable from this site' : x.s.now ? 'Well placed now' : `From ${M[(now + x.s.wait) % 12]}`; let last;
-      h = `<p class="count num">${l.length} ${l.length === 1 ? 'target' : 'targets'}</p>` + l.slice(0, st.shown).map(x => { const k = head(x), t = st.sort === 'season' && k !== last ? `<h2 class="group">${k}<small class="num">${l.filter(y => head(y) === k).length}</small></h2>` : ''; last = k; return t + row(x); }).join('') + (l.length > st.shown ? `<button class="more" id="tmore">Show ${Math.min(40, l.length - st.shown)} more of ${l.length - st.shown}</button>` : '') ; if (!l.length) h = '<p class="empty">Nothing matches. Try another season, kind or name.</p>'; }
+    } else { const every = fit([...all]), l = q || st.swap ? every : every.filter(x => x.t.fits_filter), left = every.length - l.length, off = every.filter(x => !x.t.fits_filter).length; const head = x => x.s.never ? 'Not reachable from this site' : x.s.now ? 'Well placed now' : `From ${M[(now + x.s.wait) % 12]}`; let last;
+      h = `<p class="count num">${l.length} ${l.length === 1 ? 'target' : 'targets'}${off && !q ? `${left ? `, ${left} more need a different filter` : ''} <button class="link" id="tswap">${left ? 'Show them' : `Hide the ${off} that need a different filter`}</button>` : ''}</p>` + l.slice(0, st.shown).map(x => { const k = head(x), t = st.sort === 'season' && k !== last ? `<h2 class="group">${k}<small class="num">${l.filter(y => head(y) === k).length}</small></h2>` : ''; last = k; return t + row(x); }).join('') + (l.length > st.shown ? `<button class="more" id="tmore">Show ${Math.min(40, l.length - st.shown)} more of ${l.length - st.shown}</button>` : '') ; if (!l.length && !(off && !q)) h = '<p class="empty">Nothing matches. Try another season, kind or name.</p>'; }
     $('#tlist').innerHTML = h; wirePics($('#tlist'));
+    if ($('#tswap')) $('#tswap').onclick = () => { st.swap = !st.swap; draw(); };
     if ($('#tmore')) $('#tmore').onclick = () => { st.shown += 40; draw(); };
   };
   $('#tlist').onclick = async e => {

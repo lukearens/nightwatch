@@ -52,6 +52,7 @@ Logs: `sudo docker logs --tail 200 nightwatch`. Rebuilding clears them.
 - Estimates are good to about a factor of two. A test pins the standard rig: M101 needs about 31.3 hours from the home site. Do not shift that by accident.
 - In `targets.json`, `w` is always the long side and `pa` its position angle. `engine.framing()` picks the camera angle: level if it fits, then upright, then an odd angle. `rough` targets have no clear edge, so no outline is drawn. Coordinates are the center of the framing, not always the catalog position.
 - Each target is scored with the best filter that is turned on. Narrow filters lose light on fast lenses, and `filter_pass()` estimates it.
+- Without a filter wheel on the rig, `kit.resolve()` leaves one filter on. Targets that do not suit the filters in use get `fits_filter: false`, are planned with the filter that would suit them, and stay out of the list and the run. Accessories with a `role` of `wheel` or `rotator` change the plan.
 - The night rolls over at 9 am local time.
 - Captured time counts every raw sub once, even if copied or later deleted. Applied time comes from stacks or manual entry.
 - Database writes must stay short. Reading files inside a transaction once made saves fail.
