@@ -1,6 +1,7 @@
 import { Dome } from './dome.js';
 import { targetsPage } from './targets.js';
 import { rigSheet, rigList, size } from './gear.js';
+import { photoBox } from './photo.js';
 import { logPage, exposure } from './library.js';
 import { siteSheet, siteList, compareHTML } from './sites.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -46,8 +47,8 @@ function stand(t, W, Hh) {
   const a = r() * 180, q = t.kind === 'galaxy' ? Math.max(.25, t.h / t.w) : .75, m = Hh * .42;
   return `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="${id}"><stop offset="0" stop-color="${c[0]}" stop-opacity=".85"/><stop offset=".45" stop-color="${c[1]}" stop-opacity=".3"/><stop offset="1" stop-color="${c[1]}" stop-opacity="0"/></radialGradient></defs><rect width="${W}" height="${Hh}" fill="#080c14"/><ellipse cx="${cx}" cy="${cy}" rx="${m * 1.25}" ry="${m * 1.25 * q}" fill="url(#${id})" transform="rotate(${a} ${cx} ${cy})"/><ellipse cx="${cx + m * .2}" cy="${cy - m * .1}" rx="${m * .8}" ry="${m * .4}" fill="url(#${id})" opacity=".6" transform="rotate(${a + 50} ${cx} ${cy})"/>${s}</svg>`;
 }
-const pic = (t, v, W, Hh) => `<div class="ph">${stand(t, W, Hh)}</div><img alt="" loading="lazy" decoding="async" src="api/img/${t.id}?view=${v}${v === 'frame' ? `&f=${S.data.optics.fov_w.toFixed(1)}x${S.data.optics.fov_h.toFixed(1)}` : ''}">`;
-function wirePics(root) { $$('.pic img, .frame img', root).forEach(i => { const ok = () => i.naturalWidth && i.classList.add('in'); i.complete ? ok() : i.addEventListener('load', ok); i.addEventListener('error', () => i.remove()); }); }
+const pic = (t, v, W, Hh) => `<div class="ph">${stand(t, W, Hh)}</div><img alt="" loading="lazy" decoding="async" src="${t.photo ? `api/img/${t.id}/mine?view=${v}&v=${t.photo}` : `api/img/${t.id}?view=${v}${v === 'frame' ? `&f=${S.data.optics.fov_w.toFixed(1)}x${S.data.optics.fov_h.toFixed(1)}` : ''}`}">`;
+function wirePics(root) { $$('.pic img, .frame img', root).forEach(i => { const ok = () => i.naturalWidth && i.classList.add('in'); i.addEventListener('load', ok); ok(); i.addEventListener('error', () => i.remove()); }); }
 
 /* Tonight */
 const span = () => [S.data.events.sunset ?? S.data.t0 + 6 * 3600, S.data.events.sunrise ?? S.data.t0 + 18 * 3600];
@@ -183,9 +184,9 @@ function renderSheet(t) {
   const lastNight = new Date(Date.now() - 15 * 3600e3).toLocaleDateString('en-CA', { timeZone: tz() });
   const pa = t.pa != null && t.w !== t.h && !tall ? ` Long axis is at position angle ${Math.round(t.pa)}°.` : '';
   sheet.innerHTML = `<div class="grab"></div><button class="close" aria-label="Close"><svg viewBox="0 0 18 18"><path d="M3 3l12 12M15 3L3 15"/></svg></button>
-  <div class="frame" style="--ar:${(W / Hh).toFixed(3)}">${pic(t, 'frame', 150, Math.round(150 * Hh / W))}<svg class="outline" viewBox="0 0 ${W} ${Hh}" aria-hidden="true"><ellipse cx="${W / 2}" cy="${Hh / 2}" rx="${t.w / 2}" ry="${t.h / 2}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/></svg><span class="tag num">Your frame: ${(W / 60).toFixed(1)}° x ${(Hh / 60).toFixed(1)}°</span></div>
+  <div class="frame" style="--ar:${t.photo ? 1.5 : (W / Hh).toFixed(3)}">${pic(t, 'frame', 150, Math.round(150 * Hh / W))}${t.photo ? '<span class="tag">Your photo</span>' : `<svg class="outline" viewBox="0 0 ${W} ${Hh}" aria-hidden="true"><ellipse cx="${W / 2}" cy="${Hh / 2}" rx="${t.w / 2}" ry="${t.h / 2}" ${t.kind === 'galaxy' && t.pa != null && !tall ? `transform="rotate(${90 - t.pa} ${W / 2} ${Hh / 2})"` : ''} fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/></svg><span class="tag num">Your frame: ${(W / 60).toFixed(1)}° x ${(Hh / 60).toFixed(1)}°</span>`}</div>
   <div class="body"><h2 id="sheet-title">${esc(t.name)}</h2><p class="sub num">${t.ref && t.ref !== t.name ? esc(t.ref) + ', ' : ''}${kindName(t.kind)}, ${size(t.w, t.h)}${t.mag ? `, mag ${t.mag}` : ''}</p>
-  <div class="acts">${[['favorite', t.flag === 'favorite' ? 'On my list' : 'Add to my list'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div>
+  <div class="acts">${[['favorite', t.flag === 'favorite' ? 'On my list' : 'Add to my list'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div><div id="photo"></div>
   ${t.note ? `<p class="note">${esc(t.note)}.</p>` : ''}${t.why.length ? `<p class="note">Tonight: ${esc(t.why.join(', '))}.</p>` : ''}
   <dl class="facts num"><div><dt>Shoot with</dt><dd>${esc(t.filter)}</dd></div><div><dt>Up tonight${t.clear_hours != null ? ', clear' : ''}</dt><dd>${H(t.hours)}${t.clear_hours != null ? ', ' + H(t.clear_hours) : ''}</dd></div><div><dt>Hours to goal</dt><dd>${H(t.need)}</dd></div>
   <div><dt>Peak height</dt><dd>${t.peak_alt}°</dd></div><div><dt>Meridian flip</dt><dd>${t.transit ? clock(t.transit) : 'none'}</dd></div><div><dt>Moon distance</dt><dd>${t.moon_sep == null ? 'n/a' : t.moon_sep + '°'}</dd></div></dl>
@@ -198,6 +199,8 @@ function renderSheet(t) {
   <div id="expo"></div>
   <h3>Log a night by hand</h3><form class="grid" id="logf"><label class="field">Night of<input type="date" name="day" value="${lastNight}" required></label><label class="field">Hours<input type="number" name="hours" min="0.1" max="24" step="any" inputmode="decimal" required></label>
   <label class="field wide">Filter<select name="filter">${[...new Set([t.filter, ...d.gear.filters.map(f => f.name), 'No filter'])].map(x => `<option>${esc(x)}</option>`).join('')}</select></label><label class="field wide">Notes<input name="notes" maxlength="1000"></label><button class="btn main wide">Save to log</button></form></div>`;
+  if (t.photo) { const i = $('.frame img', sheet), fit = () => i.naturalWidth && $('.frame', sheet)?.style.setProperty('--ar', (i.naturalWidth / i.naturalHeight).toFixed(3)); i.addEventListener('load', fit); fit(); }
+  photoBox({ $, esc, api, toast, async changed() { await load(); refreshOpen(t.id); } }, $('#photo'), t);
   wirePics(sheet); drawAlt(t); exposure(logCtx, $('#expo'), t);
   $$('[data-flag]', sheet).forEach(b => b.onclick = async () => { const f = t.flag === b.dataset.flag ? null : b.dataset.flag; try { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); toast(f ? ({ favorite: 'Added to your list', done: 'Marked done', hidden: 'Hidden from suggestions' })[f] : t.flag === 'favorite' ? 'Removed from your list' : 'Cleared'); await load(); refreshOpen(t.id); } catch (e) { toast(e.message); } });
   $('#copy').onclick = async () => { const s = `${hms(t.ra)}, ${dms(t.dec)}`; try { await navigator.clipboard.writeText(s); toast(`Copied ${s}`); } catch { toast(s); } };

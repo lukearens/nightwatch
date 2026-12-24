@@ -1,5 +1,5 @@
 from __future__ import annotations
-import asyncio, copy, json, logging, math, os, sqlite3, time
+import asyncio, base64, binascii, copy, json, logging, math, os, sqlite3, time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -29,6 +29,7 @@ def db():
 def init_db():
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "images").mkdir(exist_ok=True)
+    (DATA / "photos").mkdir(exist_ok=True)
     old, new = DATA / "nightlist.db", DATA / "nightwatch.db"   # name used by the first release
     if old.exists() and not new.exists(): old.rename(new)
     c = db()
@@ -238,6 +239,8 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
         v = weather.verdict(wx, ev, s["gear"]["gust_limit"])
         return ng, res, ev, v, engine.sequence(res, ng, v.get("block"))
     ng, res, ev, verdict, seq = await asyncio.to_thread(work)
+    mine = my_photos()
+    for r in res: r["photo"] = mine.get(r["id"])
     a, b = ev["sunset"], ev["sunrise"]
     hours = [h for h in wx["hours"] if a and b and a - 3600 <= h["t"] <= b + 3600]
     sky = [h for h in wx["sky"] if a and b and a - 5400 <= h["t"] <= b + 5400]
@@ -394,6 +397,38 @@ def set_flag(tid: str, body: Flag):
     if body.flag: query("INSERT INTO flags VALUES(?,?) ON CONFLICT(target) DO UPDATE SET flag=excluded.flag", tid, body.flag)
     else: query("DELETE FROM flags WHERE target=?", tid)
     return {"ok": True}
+
+def my_photos():
+    """Targets with the user's own picture, and a version number that changes with each upload."""
+    return {p.name[:-10]: p.stat().st_mtime_ns // 1_000_000 for p in (DATA / "photos").glob("*_frame.jpg")}
+
+class Photo(BaseModel):
+    frame: str = Field(max_length=16_000_000)      # base64 JPEGs, already sized by the page
+    thumb: str = Field(max_length=2_000_000)
+
+@app.put("/api/target/{tid}/photo")
+def set_photo(tid: str, body: Photo):
+    if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    try: files = {k: base64.b64decode(getattr(body, k), validate=True) for k in ("thumb", "frame")}
+    except (binascii.Error, ValueError): raise HTTPException(422, "That picture did not arrive in one piece")
+    if not all(v.startswith(b"\xff\xd8\xff") for v in files.values()): raise HTTPException(422, "That is not a JPEG picture")
+    for k, v in files.items():      # the frame goes last, since it marks the photo as ready
+        path = DATA / "photos" / f"{tid}_{k}.jpg"
+        tmp = path.with_suffix(f".{time.monotonic_ns()}.tmp")
+        tmp.write_bytes(v); tmp.replace(path)
+    return {"photo": my_photos()[tid]}
+
+@app.delete("/api/target/{tid}/photo")
+def del_photo(tid: str):
+    if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    for k in ("frame", "thumb"): (DATA / "photos" / f"{tid}_{k}.jpg").unlink(missing_ok=True)
+    return {"ok": True}
+
+@app.get("/api/img/{tid}/mine")
+def own_photo(tid: str, view: Literal["thumb", "frame"] = "thumb"):
+    path = DATA / "photos" / f"{tid}_{view}.jpg"
+    if tid not in engine.BY_ID or not path.exists(): raise HTTPException(404, "No photo yet")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
 
 @app.get("/api/img/{tid}")
 async def image(tid: str, view: Literal["thumb", "frame"] = "thumb"):

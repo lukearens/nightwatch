@@ -11,7 +11,7 @@ const fits = (o, c) => !o || !c || o.kind !== 'lens' || !o.mount || !c.mount || 
 const widest = (o, f) => { const a = o.fstop, b = o.fstop_max || a, hi = o.focal_max || o.focal; return a === b || hi === o.focal ? a : a * (b / a) ** (Math.log(f / o.focal) / Math.log(hi / o.focal)); };
 const slug = (name, taken) => { let b = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 34).replace(/-$/, '') || 'item'; if (b === 'none') b = 'item'; let id = b, i = 2; while (taken.includes(id)) id = `${b}-${i++}`; return id; };
 const deg = m => m >= 90 ? `${(m / 60).toFixed(1)}°` : `${Math.round(m)}′`;
-export const size = (w, h) => Math.max(w, h) >= 240 ? `${r1(w / 60)}° x ${r1(h / 60)}°` : `${w}′ x ${h}′`;
+export const size = (w, h) => Math.max(w, h) >= 240 ? `${r1(w / 60)}° x ${r1(h / 60)}°` : `${r1(w)}′ x ${r1(h)}′`;
 
 /* Same formulas as the server, for the live preview */
 function numbers(o, red, c, rig) {

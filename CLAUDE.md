@@ -18,7 +18,7 @@ A self-hosted web app that suggests astrophotography targets for tonight. One us
 - `app/library.py`: reads FITS and XISF headers in the read-only image folder to total exposure time.
 - `app/static/`: plain JavaScript modules and CSS, no build step. `gear.json` is the equipment catalog.
 - `app/data/targets.json`: target list, built by `tools/build_catalog.py` from `tools/curated.txt`. The outside catalog files it needs are not in the repo, so for small changes edit both files by hand.
-- Data lives in `/data` (SQLite, cached weather and photos). Images mount at `/images`.
+- Data lives in `/data` (SQLite, cached weather, cached sky photos in `images`, the owner's finished pictures in `photos`). Images mount at `/images`.
 
 ## Working on it
 Python 3.13 matches the container.

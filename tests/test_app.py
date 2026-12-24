@@ -313,6 +313,18 @@ def test_names():
         assert m(o) == t, o
     assert m("B33", 85.25, -2.46) == "ic434" and m("Unknown") is None and m("Nowhere", 200, -60) is None
 
+def test_own_photo(client):
+    import base64
+    b = lambda x: base64.b64encode(x).decode(); jpg = b"\xff\xd8\xff" ; put = lambda t="m31", **k: client.put(f"/api/target/{t}/photo", json={"frame": b(jpg + b"big"), "thumb": b(jpg + b"small"), **k}, headers=W)
+    photo = lambda: by(client.get("/api/tonight").json()["targets"])["m31"]["photo"]
+    assert photo() is None and client.get("/api/img/m31/mine").status_code == 404
+    first = put().json()["photo"]; assert photo() == first
+    assert client.get("/api/img/m31/mine?view=frame").content == jpg + b"big" and client.get("/api/img/m31/mine").content == jpg + b"small"
+    assert put("nope").status_code == 404 and put(frame=b(b"GIF89a")).status_code == 422 and put(thumb="***").status_code == 422
+    assert client.put("/api/target/m31/photo", json={}).status_code == 403
+    assert client.get("/api/img/m31/mine?view=frame").content == jpg + b"big"        # a bad upload leaves the old one alone
+    client.delete("/api/target/m31/photo", headers=W); assert photo() is None
+
 def test_images_are_cached(client):
     for _ in range(2): assert client.get("/api/img/m42?view=frame").content.startswith(b"\xff\xd8")
     assert client.calls.count("alasky.cds.unistra.fr") == 1

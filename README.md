@@ -40,6 +40,8 @@ Under Settings, **Equipment** holds everything you own, saved once: scopes and l
 ## Targets
 The Targets page lists the whole catalog and your own list. Tap the plus on any target to add it. Your list is grouped by what is well placed now and what is coming up at the current site, and the My list button on Tonight ranks only those targets.
 
+When you mark a target Done, you can add your own finished picture. It replaces the sky survey photo everywhere in the app. Export a JPG or PNG from your editor first, since browsers cannot open FITS, XISF or most TIFF files. Pictures are stored in `data/photos`, scaled down, without their location or camera details.
+
 ## How the numbers work
 For every 10 minutes of the night, the app estimates signal and sky background for each target, including moonlight, height and light pollution. "Hours to goal" is the time to reach a signal to noise ratio of 20 in 4x4 pixel blocks. Emission line strengths and dust brightness in `tools/curated.txt` are hand estimates, so treat hours as good to about a factor of two. Tune `SNR_GOAL` in `app/engine.py` if your results differ.
 
