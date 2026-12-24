@@ -31,6 +31,7 @@ const hr = u => clock(u, { minute: undefined });
 const F = c => `${Math.round(c * 9 / 5 + 32)}°F`, mph = k => `${Math.round(k * .6214)} mph`;
 const H = h => h == null ? 'n/a' : h >= 100 ? '100+ h' : `${h >= 10 ? Math.round(h) : +h.toFixed(1)} h`;
 const kindName = k => ({ snr: 'supernova remnant', reflection: 'reflection nebula', emission: 'emission nebula', planetary: 'planetary nebula', dark: 'dark nebula', globular: 'globular cluster', 'milky way': 'Milky Way field' })[k] || k;
+const dotKey = () => `<p class="dotkey"><span>${band({ dual: true })}Glows in hydrogen and oxygen, use a dual-band filter</span><span>${band({})}Shines in every color, use no filter</span></p>`;
 const band = t => `<span class="band" aria-hidden="true">${t.dual ? '<i class="h"></i><i class="o"></i>' : '<i></i>'}</span>`;
 
 function moonSVG(illum, waxing) {
@@ -229,7 +230,7 @@ function renderTonight() {
    <div class="rest"><div id="hero"></div><div class="filters">${d.gear.filters.length > 1 ? `<div class="fset" id="ff" role="group" aria-label="Filters you have with you">${d.gear.filters.map(f => `<button data-f="${f.id}" aria-pressed="${f.on}"><i aria-hidden="true"></i>${esc(f.name)}</button>`).join('')}</div>` : ''}
    <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
    <button class="btn ${S.mine ? 'on' : ''}" id="mine" aria-pressed="${S.mine}">My list</button><button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
-   <div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
+   ${dotKey()}<div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
   S.dome = new Dome($('.dome canvas'), d, id => focusTarget(id, true), calm);
   renderList();
   $('#scrub').addEventListener('input', ev => { play(false); setTime(+ev.target.value, true); });
@@ -335,7 +336,7 @@ addEventListener('keydown', e => {
 let seasonCache = {};
 async function renderTargets() {
   const id = S.site, seasons = seasonCache[id] ??= await api(`api/seasons?site=${encodeURIComponent(id)}`); if (S.tab !== 'targets') return;
-  targetsPage({ $, $$, esc, hours: H, band, pic, wirePics, kindName, view, store, toast, data: S.data, seasons,
+  targetsPage({ $, $$, esc, hours: H, band, dotKey, pic, wirePics, kindName, view, store, toast, data: S.data, seasons,
     async flag(t, f) { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); t.flag = f; S.stale = true; } });
 }
 /* Outlook */

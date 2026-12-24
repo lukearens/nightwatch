@@ -107,6 +107,7 @@ svg{display:block}
 .row .why{color:var(--faint);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .score{font-size:20px;font-weight:600;text-align:right;letter-spacing:-.02em}
 .spark{width:104px;height:36px;overflow:visible}
+.page .dotkey,.dotkey{max-width:none;display:flex;flex-wrap:wrap;gap:4px 20px;color:var(--dim);font-size:12.5px;line-height:1.4;margin:0 0 12px}.dotkey span{display:inline-flex;align-items:center;gap:7px}.dotkey .band{gap:3px}
 .band{display:inline-flex;gap:3px;flex:none}.band i{width:8px;height:8px;border-radius:50%;background:var(--star)}.band .h{background:var(--ha)}.band .o{background:var(--o3)}
 @media(hover:hover){.row:hover{background:var(--panel)}.hero:hover .pic img.in,.hero:hover .ph{transform:scale(1.03)}}
 .live{display:none;align-items:center;gap:10px;font-size:13.5px;color:var(--star);white-space:nowrap;min-width:0}.live span{overflow:hidden;text-overflow:ellipsis}.live b{flex:none;font-weight:600;font-size:12.5px;line-height:1;padding:4px 9px;border-radius:8px;background:var(--star);color:var(--bg)}

@@ -23,7 +23,7 @@ export function inSeason(s, v, pick, south) {
   const m = SEASONS.find(x => x[0] === pick)[2].map(i => south ? (i + 6) % 12 : i); return m.filter(i => s.ok[i]).length >= 2 || m.includes(v.indexOf(Math.max(...v)));
 }
 export function targetsPage(ctx) {
-  const { $, $$, esc, hours, band, pic, wirePics, view, store, toast, data, seasons } = ctx, now = +data.day.slice(5, 7) - 1, site = data.site.id;
+  const { $, $$, esc, hours, band, dotKey, pic, wirePics, view, store, toast, data, seasons } = ctx, now = +data.day.slice(5, 7) - 1, site = data.site.id;
   const all = data.targets.map(t => ({ t, s: season(seasons[t.id], now), v: seasons[t.id] }));
   const mine = () => all.filter(x => x.t.flag === 'favorite');
   st.mode ??= store.get('tmode') || 'all';
@@ -37,7 +37,7 @@ export function targetsPage(ctx) {
     <select id="tseason" aria-label="Season"><option value="">Any season</option><option value="now">Well placed now</option><optgroup label="Best in">${SEASONS.map(x => `<option value="${x[0]}">${x[1]}</option>`).join('')}</optgroup><optgroup label="Best in month">${M.map((m, i) => `<option value="${i}">${m}</option>`).join('')}</optgroup></select>
     <select id="tkind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([k, l]) => `<option value="${k}" ${st.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <select id="tsort" aria-label="Sort by">${[['score', 'Best tonight'], ['season', 'Next in season'], ['easy', 'Fewest hours'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${st.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    <input type="search" id="tq" placeholder="Name or number" aria-label="Search targets" value="${esc(st.q)}"></div><div id="tlist"></div></div>`;
+    <input type="search" id="tq" placeholder="Name or number" aria-label="Search targets" value="${esc(st.q)}"></div>${dotKey()}<div id="tlist"></div></div>`;
   const summary = () => { if (!$('#tsum')) return; const m = mine(), n = m.filter(x => x.s.now).length; $('#tsum').textContent = m.length ? `${m.length} on your list, ${n} well placed now at ${data.site.name}.` : 'Tap the plus on anything you want to shoot. Your list is then sorted by season for you.'; };
   const draw = () => {
     const q = st.q.trim().toLowerCase().replace(/\s+/g, ''), fit = l => l.filter(({ t, s, v }) => inSeason(s, v, st.season, data.site.lat < 0) && (!st.kind || KINDS[st.kind].test(t.kind)) && (!q || (t.ref + t.name + ctx.kindName(t.kind)).toLowerCase().replace(/\s+/g, '').includes(q))).sort(by[st.sort]);
