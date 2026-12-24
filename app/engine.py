@@ -235,6 +235,71 @@ def framing(t, gear):
     return {"fill": round(fill, 3), "score": score, "panels": [px, py], "mosaic": px * py > 1,
             "angle": angle, "tall": tall, "up": up, "level_fill": round(tight(90), 3)}
 
+NEARBY_DEG = 8           # how close a similar target has to be to count as nearby
+FRAME_BONUS, NEARBY_BONUS = 0.10, 0.05      # the most that neighbors can add to a score
+
+def _offset(a, b):
+    """How far b is from a, in arcmin east and north."""
+    east = ((b["ra"] - a["ra"] + 180) % 360 - 180) * math.cos(math.radians((a["dec"] + b["dec"]) / 2))
+    return east * 60, (b["dec"] - a["dec"]) * 60
+
+def _turned(dx, dy, angle):
+    """The same offset, along and across a line at this position angle."""
+    s, c = math.sin(math.radians(angle)), math.cos(math.radians(angle))
+    return dx * s + dy * c, dx * c - dy * s
+
+def _part_of(a, b):
+    """Is a just a piece of the bigger b, like the Fish Head in the Heart? A different kind of light is its own target."""
+    if is_dual(a) != is_dual(b) or a["w"] * a["h"] > b["w"] * b["h"]: return False
+    u, v = _turned(*_offset(b, a), b["pa"])
+    small = a["w"] * a["h"] < 0.1 * b["w"] * b["h"]
+    edge = math.sqrt(a["w"] * a["h"]) if small else 0       # something small that touches the edge is a piece too
+    return (2 * u / (b["w"] + edge)) ** 2 + (2 * v / (b["h"] + edge)) ** 2 <= 1
+
+def _family(t):
+    return "nebula" if t["kind"] in ("emission", "reflection", "dark", "snr", "planetary") else "cluster" if t["kind"] in ("open cluster", "globular") else t["kind"]
+
+def _pairs():
+    """Every two targets close enough to be neighbors, worked out once."""
+    ra, dec = np.radians(RA), np.radians(DEC)
+    cos = np.sin(dec)[:, None] * np.sin(dec) + np.cos(dec)[:, None] * np.cos(dec) * np.cos(ra[:, None] - ra)
+    sep = np.degrees(np.arccos(np.clip(cos, -1, 1)))
+    return {t["id"]: [(TARGETS[j]["id"], float(sep[i, j])) for j in np.argsort(sep[i]) if j != i and sep[i, j] <= 20
+                      and not _part_of(t, TARGETS[j]) and not _part_of(TARGETS[j], t)] for i, t in enumerate(TARGETS)}
+PAIRS = _pairs()
+WHOLES = {t["id"]: [b["id"] for b in TARGETS if b is not t and _part_of(t, b)] for t in TARGETS}
+
+def share_frame(t, others, gear, angle):
+    """The ones, taken in order, that all fit in one picture with t, with the camera at this angle."""
+    o, kept = optics(gear), []
+    def box(x):
+        d = math.radians(angle - x["pa"]); mid = _turned(*_offset(t, x), angle)
+        half = math.hypot(x["w"] * math.cos(d), x["h"] * math.sin(d)) / 2, math.hypot(x["w"] * math.sin(d), x["h"] * math.cos(d)) / 2
+        return [(m - q, m + q) for m, q in zip(mid, half)]
+    room = box(t)
+    for x in others:
+        grown = [(min(a, c), max(b, d)) for (a, b), (c, d) in zip(room, box(x))]
+        if all(b - a <= side for (a, b), side in zip(grown, (o["fov_w"], o["fov_h"]))): room = grown; kept.append(x["id"])
+    return kept
+
+def add_neighbors(results, gear):
+    """A nudge for targets with good company: others in the same picture, then similar ones close by.
+    Only neighbors that suit the filters in use and are up tonight count, by how well they score on their own."""
+    rows = {r["id"]: r for r in results}
+    base = {r["id"]: r["score"] for r in results if r["fits_filter"] and r["hours"] >= 1 and r["score"] >= 15 and r["flag"] not in ("done", "hidden") and not r["frame"]["mosaic"]}
+    for r in results:
+        r["neighbors"] = []
+        if not r["fits_filter"] or not r["score"]: continue
+        near = {i: sep for i, sep in PAIRS[r["id"]] if i in base}
+        near = {i: sep for i, sep in near.items() if not any(w in near for w in WHOLES[i])}     # count the Heart, not the Heart and its Fish Head
+        order = sorted(near, key=lambda i: -base[i])
+        frames = [] if r["frame"]["mosaic"] else [share_frame(r, [rows[i] for i in order], gear, a) for a in dict.fromkeys((r["frame"]["angle"], 90, 0))]
+        inside = max(frames, key=lambda ids: sum(base[i] for i in ids), default=[])
+        close = [i for i in order if i not in inside and near[i] <= NEARBY_DEG and _family(r) == _family(rows[i])]
+        extra = FRAME_BONUS * min(1, sum(base[i] for i in inside) / 60) + NEARBY_BONUS * min(1, sum(base[i] for i in close) / 100)
+        r["score"] = round(min(100, r["score"] * (1 + extra)), 1)
+        r["neighbors"] = [{"id": i, "same_frame": True} for i in inside[:3]] + [{"id": i, "same_frame": False} for i in close[:3]]
+
 PHYSICS = ("aperture", "focal", "reducer", "obstruction", *kit.SPEC)
 
 def _reference_hours(gear, filt, site):
@@ -374,6 +439,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
             "curve": [round(float(a)) for a in alt[i][::3]],
         })
         results[-1]["why"] = reasons(results[-1], site, settings, float(ng["illum"].mean()))
+    add_neighbors(results, gear)
     results.sort(key=lambda r: -r["score"])
     return results
 

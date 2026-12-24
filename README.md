@@ -61,6 +61,8 @@ For every 10 minutes of the night, the app estimates signal and sky background f
 
 Moonlight counts twice for targets shot without a narrow filter. It slows them in the hours estimate, and it also lowers their score, because gradients and washed out color cost more than the signal math shows. The penalty starts when the Moon is about a third lit and grows with its brightness, its height and the share of the target's time it is up. It reaches 45% (25% for star clusters). Tune `MOON_COST` in `app/engine.py`.
 
+Good company raises a score a little. Other targets that fit in the same picture add up to 10%, and similar ones within 8° add up to 5%, depending on how well they score themselves. Only targets that are up tonight and suit the filter in use count, and pieces of a bigger target do not. The names are shown on the card. Tune `FRAME_BONUS` and `NEARBY_BONUS` in `app/engine.py`.
+
 ## Tonight's sky and list
 Click a target in the sky, the list or the suggested run to focus it everywhere. It gets a gold ring, its path across the sky, and its height and direction, which follow along while the night plays. Click it again for details. Press Escape or click empty sky to let go. On a phone, tapping the list opens details right away, and tapping the sky shows a card below it.
 

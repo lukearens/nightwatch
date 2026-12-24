@@ -256,6 +256,23 @@ def test_astro_mods():
         return by(e.evaluate({**e.DEFAULTS, "gear": main.kit.resolve(k, r)}, HOME, date(2026, 12, 24)))["ngc1499"]
     assert need(95)["ref_hours"]["home"] < need(25)["ref_hours"]["home"] / 2 and need(95)["score"] > need(25)["score"]
 
+def test_neighbors_nudge_the_score():
+    t = lambda i: e.TARGETS[e.BY_ID[i]]; ids = lambda i: [x for x, _ in e.PAIRS[i]]; g = BOTH["gear"]
+    fish = next(x["id"] for x in e.TARGETS if x["name"].startswith("Fish Head")); assert fish not in ids("ic1805") and "ic1805" not in ids(fish)     # a piece of the Heart
+    assert "pelican" in " ".join(e.TARGETS[e.BY_ID[x]]["name"].lower() for x in ids("ngc7000"))      # touching, but a target of its own
+    man = next(x["id"] for x in e.TARGETS if x["name"].startswith("Running Man")); assert e.share_frame(t("m42"), [t(man)], g, 90) == [man] and e.share_frame(t("ic1805"), [t("ic1848")], g, 90) == []
+    res = e.evaluate(BOTH, HOME, date(2026, 12, 24)); r = by(res)
+    assert {"id": man, "same_frame": True} in r["m42"]["neighbors"] and {"id": "ic1805", "same_frame": False} in r["ic1848"]["neighbors"]
+    assert [x["score"] for x in res] == sorted((x["score"] for x in res), reverse=True) and all(0 <= x["score"] <= 100 for x in res)
+    assert all(r[n["id"]]["fits_filter"] for x in res for n in x["neighbors"]) and fish not in [n["id"] for n in r["ic1848"]["neighbors"]]
+    for x in res:       # everything named as sharing the frame fits at once
+        both = [t(n["id"]) for n in x["neighbors"] if n["same_frame"]]
+        assert not both or any(len(e.share_frame(t(x["id"]), both, g, a)) == len(both) for a in (x["frame"]["angle"], 90, 0))
+    narrow = by(e.evaluate(with_extras(on=(False, True)), HOME, date(2026, 12, 24)))      # the Running Man only reflects light, so a narrow filter rules it out
+    assert man not in [n["id"] for n in narrow["m42"]["neighbors"]]
+    alone = by(e.evaluate(BOTH, HOME, date(2026, 12, 24), flags={"ic1805": "hidden", fish: "hidden"}))      # hidden targets add nothing
+    assert "ic1805" not in [n["id"] for n in alone["ic1848"]["neighbors"]] and alone["ic1848"]["score"] < r["ic1848"]["score"] <= alone["ic1848"]["score"] * 1.16
+
 def test_wheel_and_rotator():
     on = lambda s: [f["id"] for f in s["gear"]["filters"] if f["on"]]
     assert on(with_extras()) == ["l-ultimate"] and on(with_extras(on=(True, False))) == ["none"] and on(BOTH) == ["none", "l-ultimate"]
