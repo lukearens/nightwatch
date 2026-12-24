@@ -11,7 +11,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from . import engine, library, weather
+from . import engine, kit, library, weather
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -49,16 +49,22 @@ def query(sql, *a):
         with c: return [dict(r) for r in c.execute(sql, a).fetchall()]
     finally: c.close()
 
+LEGACY_GEAR = {"id": "main", "name": "Apertura 75Q + ASI2600MC Air", "scope": "Apertura 75Q", "camera": "ZWO ASI2600MC Air", "aperture": 75,
+               "focal": 405, "reducer": 1, "obstruction": 0, "pixel": 3.76, "px_w": 6248, "px_h": 4176, "read_noise": 1.5, "qe": 80, "ha_pass": 100,
+               "mono": False, "sub_broadband": 120, "sub_dual": 300, "dual_name": "L-Ultimate", "dual_bw": 3.0, "gust_limit": 35, "notes": ""}
+
 def load_settings():
     rows = query("SELECT body FROM settings WHERE id=1")
     s = copy.deepcopy(engine.DEFAULTS)
     if rows:
         saved = json.loads(rows[0]["body"])
-        if "gears" not in saved:      # saved before rigs existed
-            saved["gears"] = [{**s["gears"][0], **saved.get("gear", {})}]
+        if "kit" not in saved:      # saved before the equipment library existed
+            gears = saved.pop("gears", None) or [{**LEGACY_GEAR, **saved.get("gear", {})}]
+            saved["kit"], saved["rigs"] = kit.from_gears([{**LEGACY_GEAR, **g} for g in gears])
+            saved["active_rig"] = saved.pop("active_gear", "main")
         s = {**s, **saved}
-    s["gear"] = next((g for g in s["gears"] if g["id"] == s["active_gear"]), s["gears"][0])
-    s["active_gear"] = s["gear"]["id"]
+    rig = next((r for r in s["rigs"] if r["id"] == s["active_rig"]), s["rigs"][0])
+    s["active_rig"], s["gear"] = rig["id"], kit.resolve(s["kit"], rig)
     return s
 
 async def refresher():
@@ -116,34 +122,70 @@ class Site(BaseModel):
         except Exception: raise ValueError("Unknown time zone")
         return v
 
-class Gear(BaseModel):
+class Item(BaseModel):
     id: str = Field(pattern=r"^[a-z0-9-]{1,40}$")
-    name: str = Field(min_length=1, max_length=80)
-    scope: str = Field("", max_length=60)
-    camera: str = Field("", max_length=60)
-    notes: str = Field("", max_length=1000)
-    reducer: float = Field(1, ge=0.2, le=5)
-    obstruction: float = Field(0, ge=0, le=70)
-    qe: float = Field(80, ge=5, le=100)
-    ha_pass: float = Field(100, ge=1, le=100)
-    mono: bool = False
-    aperture: float = Field(gt=5, le=2000)
-    focal: float = Field(gt=5, le=20000)
+    name: str = Field(min_length=1, max_length=60)
+
+class Optic(Item):
+    kind: Literal["scope", "lens"] = "scope"
+    focal: float = Field(gt=3, le=20000)                        # the short end of a zoom
+    focal_max: Optional[float] = Field(None, gt=3, le=20000)
+    aperture: Optional[float] = Field(None, gt=1, le=2000)      # scopes, in mm
+    fstop: Optional[float] = Field(None, ge=0.7, le=32)         # lenses, wide open
+    fstop_max: Optional[float] = Field(None, ge=0.7, le=32)     # wide open at the long end
+    obstruction: Optional[float] = Field(0, ge=0, le=70)
+    mount: str = Field("", max_length=10)
+
+class Reducer(Item):
+    factor: float = Field(ge=0.2, le=5)
+
+class Camera(Item):
     pixel: float = Field(gt=0.5, le=30)
     px_w: int = Field(ge=100, le=30000)
     px_h: int = Field(ge=100, le=30000)
     read_noise: float = Field(ge=0, le=50)
-    sub_broadband: float = Field(ge=1, le=3600)
-    sub_dual: float = Field(ge=1, le=3600)
-    dual_name: str = Field("", max_length=40)
-    dual_bw: Optional[float] = Field(None, ge=1, le=50)      # empty means no narrowband filter
+    qe: float = Field(80, ge=5, le=100)
+    ha_pass: float = Field(100, ge=1, le=100)
+    mono: bool = False
+    mount: str = Field("", max_length=10)
+
+class Filter(Item):
+    bw: float = Field(ge=1, le=100)
+
+class Kit(BaseModel):
+    optics: list[Optic] = Field(min_length=1, max_length=100)
+    reducers: list[Reducer] = Field(max_length=50)
+    cameras: list[Camera] = Field(min_length=1, max_length=100)
+    filters: list[Filter] = Field(max_length=50)
+    extras: list[Item] = Field(max_length=100)
+
+class RigFilter(BaseModel):
+    id: str
+    sub: float = Field(ge=1, le=3600)
+    on: bool = True
+
+class Rig(BaseModel):
+    id: str = Field(pattern=r"^[a-z0-9-]{1,40}$")
+    name: str = Field(min_length=1, max_length=80)
+    optic: str
+    camera: str
+    reducer: Optional[str] = None
+    extras: list[str] = Field(default_factory=list, max_length=30)
+    focal: Optional[float] = Field(None, gt=3, le=20000)
+    fstop: Optional[float] = Field(None, ge=0.7, le=32)
+    filters: list[RigFilter] = Field(min_length=1, max_length=8)
     gust_limit: float = Field(35, ge=5, le=150)
+    notes: str = Field("", max_length=1000)
 
 class Settings(BaseModel):
     active_site: str
     sites: list[Site] = Field(min_length=1, max_length=30)
-    gears: list[Gear] = Field(min_length=1, max_length=20)
-    active_gear: str
+    kit: Kit
+    rigs: list[Rig] = Field(min_length=1, max_length=30)
+    active_rig: str
+
+class FiltersOn(BaseModel):
+    on: list[str]
 
 class Entry(BaseModel):
     target: str
@@ -170,7 +212,7 @@ def library_totals():
                            {r["target"]: r["hours"] for r in query("SELECT * FROM applied")}, pick_site(s, None)["tz"])
 
 async def scan_images():
-    names = [g["dual_name"] for g in load_settings()["gears"] if g["dual_name"]]
+    names = [f["name"] for f in load_settings()["kit"]["filters"]]
     await asyncio.to_thread(library.scan, IMAGES, db, names)
 
 def history():
@@ -201,7 +243,7 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
     sky = [h for h in wx["sky"] if a and b and a - 5400 <= h["t"] <= b + 5400]
     return {"day": d.isoformat(), "site": st, "sites": [{"id": x["id"], "name": x["name"], "bortle": x["bortle"]} for x in engine.live_sites(s)],
             "optics": engine.optics(s["gear"]), "gear": s["gear"], "events": ev,
-            "gears": [{"id": g["id"], "name": g["name"]} for g in s["gears"]],
+            "gears": [{"id": g["id"], "name": g["name"]} for g in s["rigs"]],
             "verdict": verdict,
             "weather": {"hours": hours, "sky": sky, "fetched": wx["fetched"], "source": wx.get("source")},
             "track": {"unix": [int(x) for x in ng["unix"][::3]], "sun": [round(float(x), 1) for x in ng["sun"][::3]],
@@ -236,7 +278,7 @@ async def outlook(site: Optional[str] = None):
             top = {}
             for r in engine.evaluate(s, st, d, None, logged, flags):
                 if r["flag"] in ("hidden", "done"): continue
-                top.setdefault("dual" if r["dual"] else "broad", {k: r[k] for k in ("id", "ref", "name", "score")})
+                top.setdefault("dual" if r["dual"] else "broad", {k: r[k] for k in ("id", "ref", "name", "score", "filter")})
                 if len(top) == 2: break
             out.append({"day": d.isoformat(), "events": ev, "verdict": weather.verdict(wx, ev, s["gear"]["gust_limit"]), "top": top})
         return out
@@ -297,20 +339,32 @@ def get_settings(): return load_settings()
 def put_settings(body: Settings):
     ids = [x.id for x in body.sites]
     if len(set(ids)) != len(ids): raise HTTPException(422, "Two sites share an id")
-    rigs = [g.id for g in body.gears]
-    if len(set(rigs)) != len(rigs): raise HTTPException(422, "Two rigs share an id")
-    if body.active_gear not in rigs: body.active_gear = rigs[0]
+    wrong = kit.problem(body.kit.model_dump(), [r.model_dump() for r in body.rigs])
+    if wrong: raise HTTPException(422, wrong)
+    rigs = [r.id for r in body.rigs]
+    if body.active_rig not in rigs: body.active_rig = rigs[0]
     live = [x.id for x in body.sites if not x.archived]
     if not live: raise HTTPException(422, "Keep at least one site that is not archived")
     if body.active_site not in live: body.active_site = live[0]
     query("INSERT INTO settings(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", body.model_dump_json())
     return load_settings()
 
-@app.put("/api/gear/{gid}/use")
-def use_gear(gid: str):
+def find_rig(s, rid):
+    rig = next((r for r in s["rigs"] if r["id"] == rid), None)
+    if not rig: raise HTTPException(404, "Unknown rig")
+    return rig
+
+@app.put("/api/rig/{rid}/use")
+def use_rig(rid: str):
     s = load_settings()
-    if gid not in [g["id"] for g in s["gears"]]: raise HTTPException(404, "Unknown rig")
-    s["active_gear"] = gid
+    s["active_rig"] = find_rig(s, rid)["id"]
+    return put_settings(Settings(**s))
+
+@app.put("/api/rig/{rid}/filters")
+def set_filters(rid: str, body: FiltersOn):
+    """Turn a rig's filters on or off. Stays that way until changed."""
+    s = load_settings()
+    for f in find_rig(s, rid)["filters"]: f["on"] = f["id"] in body.on
     return put_settings(Settings(**s))
 
 @app.get("/api/log")
@@ -353,15 +407,15 @@ async def image(tid: str, view: Literal["thumb", "frame"] = "thumb"):
         px = (1200, round(1200 * h / w)) if w >= h else (round(1200 * w / h), 1200)
         fov = max(w, h) / 60
     else:
-        px, fov = (320, 320), min(max(t["w"], t["h"], 6) * 1.35 / 60, 6)
+        px, fov = (320, 320), min(max(t["w"], t["h"], 6) * 1.35 / 60, 40)
     path = DATA / "images" / f"{tid}_{view}_{fov:.2f}_{px[0]}.jpg"
     if not path.exists():
         async with IMG_GATE:
             if not path.exists():
                 try:
                     r = await app.state.http.get("https://alasky.cds.unistra.fr/hips-image-services/hips2fits", params={
-                        "hips": "CDS/P/DSS2/color", "ra": t["ra"], "dec": t["dec"], "fov": round(fov, 4),
-                        "width": px[0], "height": px[1], "projection": "TAN", "format": "jpg"}, timeout=40)
+                        "hips": "CDS/P/Mellinger/color" if fov > 12 else "CDS/P/DSS2/color", "ra": t["ra"], "dec": t["dec"], "fov": round(fov, 4),
+                        "width": px[0], "height": px[1], "projection": "TAN" if fov < 50 else "STG", "format": "jpg"}, timeout=40)
                     r.raise_for_status()
                     if not r.content.startswith(b"\xff\xd8"): raise ValueError("not a JPEG")
                 except (httpx.HTTPError, ValueError) as e:

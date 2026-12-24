@@ -30,7 +30,12 @@ Use the site menu at the top to switch, add or compare. Set a position by tappin
 The map loads tiles from OpenStreetMap in your browser while the site form is open. Elevation and time zone come from Open-Meteo.
 
 ## Gear
-Under Settings, Gear, save a rig for each scope, camera and filter combination and choose the one in use. You can also switch in the menu at the top. Library numbers in `app/static/gear.json` are typical published values, so check them under Exact numbers. Mono estimates assume time split between filters.
+Under Settings, **Equipment** holds everything you own, saved once: scopes and lenses, reducers, cameras, filters, mounts and accessories. **Rigs** are built from it, and you switch rigs there or in the menu at the top. Correct a number on one item and every rig that uses it follows.
+
+- Each rig carries the filters that fit it, and "No filter" is always one of them. On the Tonight page, turn filters on or off for what you have with you. Nightwatch recommends the best one for each target, and the choice stays until you change it.
+- For a camera lens, set the f-stop you shoot at, and the focal length if it zooms. Cameras a lens cannot reach are not offered.
+- Narrow filters lose signal on very fast lenses. The hours include a rough estimate of that.
+- Catalog numbers in `app/static/gear.json` are typical published values, so check them. Mono estimates assume time split between filters.
 
 ## Targets
 The Targets page lists the whole catalog and your own list. Tap the plus on any target to add it. Your list is grouped by what is well placed now and what is coming up at the current site, and the My list button on Tonight ranks only those targets.

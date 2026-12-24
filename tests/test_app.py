@@ -150,13 +150,18 @@ def test_seasons(client):
         assert r[t] == client.get(f"/api/target/{t}/months?site=home").json()["months"]
     assert max(range(12), key=lambda i: r["m42"][i]) in (0, 11) and r["m42"][6] == 0
 
-def rig(**k): return {**e.DEFAULTS, "gear": {**e.DEFAULTS["gear"], **k}}
+def rig(filters=(("none", None, 120, True), ("l-ultimate", 3.0, 300, True)), **k):
+    names = {"none": "No filter", "l-ultimate": "L-Ultimate"}
+    return {**e.DEFAULTS, "gear": {**e.DEFAULTS["gear"], **k, "filters": [{"id": i, "name": names.get(i, i), "bw": b, "sub": s, "on": on} for i, b, s, on in filters]}}
+NONE, ULT = ("none", None, 120, True), ("l-ultimate", 3.0, 300, True)
+LENS = dict(kind="lens", aperture=None, obstruction=0, mount="EF")
 
 def test_rig_physics():
-    d = date(2027, 1, 7); ref = lambda **k: by(e.evaluate(rig(**k), HOME, d))
+    d = date(2027, 1, 7); ref = lambda *f, **k: by(e.evaluate(rig(f or (NONE, ULT), **k), HOME, d))
     a = ref()
     assert a["m101"]["ref_hours"]["home"] == pytest.approx(31.3, abs=.2)       # the standard rig keeps its calibration
-    none, wide, dslr, mono = ref(dual_bw=None, dual_name=""), ref(dual_bw=7), ref(ha_pass=25), ref(mono=True, qe=91)
+    assert a["ic1805"]["ref_hours"]["home"] == pytest.approx(6.0, abs=.1)
+    none, wide, dslr, mono = ref(NONE), ref(NONE, ("x", 7, 300, True)), ref(ha_pass=25), ref(mono=True, qe=91)
     t = "ic1805"
     assert a[t]["need"] < wide[t]["need"] < none[t]["need"] and none[t]["filter"] == "No filter"
     assert dslr[t]["need"] > 2 * a[t]["need"] and dslr["m101"]["need"] == a["m101"]["need"]
@@ -165,33 +170,79 @@ def test_rig_physics():
     big = ref(aperture=203, focal=2032, obstruction=34)
     assert big["m57"]["frame"]["score"] > a["m57"]["frame"]["score"] and big["m31"]["frame"]["mosaic"]
 
+def test_best_filter_and_toggles():
+    d = date(2027, 1, 7); run = lambda *f: e.evaluate(rig(f), HOME, d)
+    both = by(run(NONE, ULT)); assert both["ic1805"]["filter"] == "L-Ultimate" and both["m101"]["filter"] == "No filter"
+    off = by(run(NONE, (*ULT[:3], False))); assert off["ic1805"]["filter"] == "No filter"
+    assert {f["id"]: f["need"] for f in off["ic1805"]["filters"]} == {f["id"]: f["need"] for f in both["ic1805"]["filters"]}   # still shown for comparison
+    only = run((*NONE[:3], False), ULT); assert {r["filter"] for r in only} == {"L-Ultimate"}
+    assert by(only)["m101"]["need"] > 5 * both["m101"]["need"]                                # galaxies suffer through a dual band
+    three = by(run(NONE, ULT, ("x", 7, 300, True)))["ic1805"]; assert three["filter"] == "L-Ultimate" and len(three["filters"]) == 3
+
+def test_lenses():
+    K = copy.deepcopy(e.DEFAULTS["kit"]); R = e.DEFAULTS["rigs"][0]
+    K["optics"] += [dict(LENS, id="s85", name="85", focal=85, focal_max=None, fstop=1.4, fstop_max=None), dict(LENS, id="zoom", name="Z", focal=150, focal_max=600, fstop=5, fstop_max=6.3)]
+    g = main.kit.resolve(K, {**R, "optic": "s85", "fstop": 2.8}); o = e.optics(g)
+    assert g["aperture"] == pytest.approx(30.36, abs=.01) and o["fov_w"] / 60 == pytest.approx(15.7, abs=.1)
+    assert e.optics(main.kit.resolve(K, {**R, "optic": "s85", "fstop": 1.0}))["f_ratio"] == pytest.approx(1.4)      # cannot open past the lens
+    z = lambda **k: e.optics(main.kit.resolve(K, {**R, "optic": "zoom", **k}))
+    assert z(focal=600)["f_ratio"] == pytest.approx(6.3) and z()["focal"] == 150 and z(focal=900)["focal"] == 600 and 5 < z(focal=300)["f_ratio"] < 6.3
+    assert e.optics({"focal": 15, "aperture": 5, "pixel": 4.39, "px_w": 8192, "px_h": 5464})["fov_w"] / 60 == pytest.approx(100, abs=1)
+    assert e.filter_pass(5.4, 3) == 1 and .5 < e.filter_pass(2.8, 3) < .7 and e.filter_pass(1.4, 3) < .2
+    r = by(e.evaluate({**e.DEFAULTS, "gear": g}, HOME, date(2027, 1, 7)))
+    assert r["orion-the-whole-constellation"]["score"] > r["m57"]["score"]
+    assert by(e.evaluate(e.DEFAULTS, HOME, date(2027, 1, 7)))["summer-triangle"]["score"] == 0
+
 def test_rigs_saved_and_switched(client):
-    s = client.get("/api/settings").json()
-    s["gears"].append({**s["gears"][0], "id": "c8", "name": "C8", "aperture": 203, "focal": 2032, "dual_bw": None, "dual_name": ""})
-    assert client.put("/api/settings", json=s, headers=W).status_code == 200
+    s = client.get("/api/settings").json(); save = lambda x: client.put("/api/settings", json=x, headers=W)
+    s["kit"]["optics"].append({"id": "c8", "name": "C8", "focal": 2032, "aperture": 203, "obstruction": 34})
+    s["rigs"].append({**s["rigs"][0], "id": "c8", "name": "C8 rig", "optic": "c8", "filters": [{"id": "none", "sub": 60, "on": True}]})
+    assert save(s).status_code == 200
     assert client.get("/api/tonight").json()["gear"]["id"] == "main"
-    assert client.put("/api/gear/c8/use", headers=W).json()["gear"]["name"] == "C8"
+    assert client.put("/api/rig/c8/use", headers=W).json()["gear"]["name"] == "C8 rig"
     assert client.get("/api/tonight").json()["optics"]["f_ratio"] == pytest.approx(10, abs=.1)
     client.post("/api/log", json={"target": "m57", "day": "2026-12-23", "filter": "No filter", "hours": 1, "site": "x"}, headers=W)
-    row = client.get("/api/log").json()[0]; assert row["gear"] == "C8"; client.delete(f"/api/log/{row['id']}", headers=W)
-    assert client.put("/api/gear/nope/use", headers=W).status_code == 404
-    s = client.get("/api/settings").json(); s["gears"].pop()
-    assert client.put("/api/settings", json=s, headers=W).json()["active_gear"] == "main"
+    row = client.get("/api/log").json()[0]; assert row["gear"] == "C8 rig"; client.delete(f"/api/log/{row['id']}", headers=W)
+    assert client.put("/api/rig/nope/use", headers=W).status_code == 404
+    # filter toggles stick, and one always stays on
+    on = lambda *f: client.put("/api/rig/main/filters", json={"on": f}, headers=W)
+    assert on("none").status_code == 200 and [f["on"] for f in client.get("/api/settings").json()["rigs"][0]["filters"]] == [True, False]
+    assert on().status_code == 422; assert on("none", "l-ultimate").status_code == 200
+    # equipment in use cannot disappear, and bad references are refused
+    s = client.get("/api/settings").json(); bad = copy.deepcopy(s); bad["kit"]["optics"].pop(); r = save(bad)
+    assert r.status_code == 422 and "C8 rig" in r.json()["detail"]
+    bad = copy.deepcopy(s); bad["kit"]["filters"] = []; assert save(bad).status_code == 422
+    bad = copy.deepcopy(s); bad["kit"]["optics"][1]["aperture"] = None; assert save(bad).status_code == 422
+    s["rigs"].pop(); s["kit"]["optics"].pop()
+    assert save(s).json()["active_rig"] == "main"
 
 def test_old_settings_and_log_upgrade(client):
-    old = {"active_site": "home", "sites": e.DEFAULTS["sites"], "gear": {"name": "Old rig", "aperture": 61, "focal": 360}}
-    main.query("INSERT INTO settings(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", json.dumps(old))
+    put = lambda o: main.query("INSERT INTO settings(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", json.dumps(o))
+    put({"active_site": "home", "sites": e.DEFAULTS["sites"], "gear": {"name": "Old rig", "aperture": 61, "focal": 360}})
     s = client.get("/api/settings").json()
     assert s["gear"]["name"] == "Old rig" and s["gear"]["focal"] == 360 and s["gear"]["pixel"] == 3.76
+    # the release with whole rigs: shared items are stored once
+    G = {**main.LEGACY_GEAR, "notes": "AM3N, TC40 tripod, EAF, AC power"}
+    put({"active_site": "home", "sites": e.DEFAULTS["sites"], "active_gear": "b", "gears": [G, {**G, "id": "b", "name": "Reduced", "reducer": .75, "dual_bw": None, "dual_name": "", "notes": "mine"}]})
+    s = client.get("/api/settings").json()
+    assert [len(s["kit"][k]) for k in ("optics", "reducers", "cameras", "filters", "extras")] == [1, 1, 1, 1, 3]
+    assert s["active_rig"] == "b" and len(s["gear"]["filters"]) == 1 and s["rigs"][1]["notes"] == "mine" and s["rigs"][0]["notes"] == "AC power"
+    assert client.put("/api/settings", json=s, headers=W).status_code == 200 and "gears" not in json.loads(main.query("SELECT body FROM settings")[0]["body"])
     main.query("ALTER TABLE log DROP COLUMN gear"); main.init_db()
     assert client.get("/api/log").status_code == 200
     main.query("DELETE FROM settings")
 
 def test_gear_library():
     lib = json.loads((main.STATIC / "gear.json").read_text())
-    for c in lib["cameras"]: main.Gear(id="x", name="x", aperture=80, focal=400, sub_broadband=60, sub_dual=60, **{k: v for k, v in c.items() if k not in ("name", "group")})
-    for s in lib["scopes"]: assert 1.3 < s["focal"] / s["aperture"] < 16, s["name"]
-    for k in lib: assert len({x["name"] for x in lib[k]}) == len(lib[k])
+    model = {"optics": main.Optic, "reducers": main.Reducer, "cameras": main.Camera, "filters": main.Filter, "extras": main.Item}
+    assert set(lib) == set(model)
+    for k, items in lib.items():
+        assert len({x["name"] for x in items}) == len(items)
+        for x in items: model[k](id="x", **{a: b for a, b in x.items() if a != "group"})
+    for o in lib["optics"]: assert o["fstop"] if o["kind"] == "lens" else 1.3 < o["focal"] / o["aperture"] < 16, o["name"]
+    for k in ("optics", "cameras", "filters", "extras"):     # the starting equipment matches the catalog
+        for x in e.DEFAULTS["kit"][k]:
+            c = next(y for y in lib[k] if y["name"] == x["name"]); assert all(x[a] == b for a, b in c.items() if a != "group"), x["name"]
 
 def fits(path, **h):
     cards = ["SIMPLE  =                    T"] + [f"{k.replace('_', '-'):8}= " + (f"'{v}'" if isinstance(v, str) else f"{v:>20}") for k, v in h.items()] + ["END"]

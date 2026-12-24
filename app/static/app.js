@@ -1,6 +1,6 @@
 import { Dome } from './dome.js';
 import { targetsPage } from './targets.js';
-import { rigSheet, rigList } from './gear.js';
+import { rigSheet, rigList, size } from './gear.js';
 import { logPage, exposure } from './library.js';
 import { siteSheet, siteList, compareHTML } from './sites.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -8,7 +8,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const view = $('#view'), sheet = $('#sheet'), app = $('#app');
 const store = { get(k) { try { return localStorage.getItem(k) } catch { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} } };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const S = { data: null, site: store.get('site'), filter: 'any', kind: '', q: '', gems: false, mine: false, shown: 14, dome: null, tab: '' };
+const S = { data: null, site: store.get('site'), kind: '', q: '', gems: false, mine: false, shown: 14, dome: null, tab: '' };
 
 async function api(path, method = 'GET', body) {
   const r = await fetch(path, { method, headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-nightwatch': '1' }, body: body ? JSON.stringify(body) : undefined });
@@ -25,7 +25,7 @@ const clock = (u, o = {}) => u ? new Date(u * 1000).toLocaleTimeString('en-US', 
 const hr = u => clock(u, { minute: undefined });
 const F = c => `${Math.round(c * 9 / 5 + 32)}°F`, mph = k => `${Math.round(k * .6214)} mph`;
 const H = h => h == null ? 'n/a' : h >= 100 ? '100+ h' : `${h >= 10 ? Math.round(h) : +h.toFixed(1)} h`;
-const kindName = k => ({ snr: 'supernova remnant', reflection: 'reflection nebula', emission: 'emission nebula', planetary: 'planetary nebula', dark: 'dark nebula', globular: 'globular cluster' })[k] || k;
+const kindName = k => ({ snr: 'supernova remnant', reflection: 'reflection nebula', emission: 'emission nebula', planetary: 'planetary nebula', dark: 'dark nebula', globular: 'globular cluster', 'milky way': 'Milky Way field' })[k] || k;
 const band = t => `<span class="band" aria-hidden="true">${t.dual ? '<i class="h"></i><i class="o"></i>' : '<i></i>'}</span>`;
 
 function moonSVG(illum, waxing) {
@@ -69,8 +69,8 @@ const spark = (t, d) => {
 const needs = t => t.need == null ? 'not up tonight' : t.logged ? `${H(t.logged)} logged, ${H(t.need)} goal` : `${t.clear_hours != null ? H(t.clear_hours) + ' clear' : H(t.hours) + ' up'}, needs ${H(t.need)}`;
 function matches() {
   const q = S.q.trim().toLowerCase().replace(/\s+/g, '');
-  return S.data.targets.filter(t => (q || (t.score > 0 && t.hours > 0 && t.flag !== 'hidden')) && (S.filter === 'any' || (S.filter === 'dual') === t.dual)
-    && (!S.kind || (S.kind === 'cluster' ? /cluster|globular/.test(t.kind) : S.kind === 'nebula' ? /emission|snr|planetary/.test(t.kind) : S.kind === 'dust' ? /reflection|dark/.test(t.kind) : t.kind === S.kind))
+  return S.data.targets.filter(t => (q || (t.score > 0 && t.hours > 0 && t.flag !== 'hidden'))
+    && (!S.kind || (S.kind === 'cluster' ? /cluster|globular/.test(t.kind) : S.kind === 'nebula' ? /emission|snr|planetary/.test(t.kind) : S.kind === 'dust' ? /reflection|dark/.test(t.kind) : S.kind === 'wide' ? t.kind === 'milky way' : t.kind === S.kind))
     && (!S.gems || !t.show) && (!S.mine || t.flag === 'favorite') && (!q || (t.ref + t.name + t.kind).toLowerCase().replace(/\s+/g, '').includes(q)));
 }
 const rowHTML = (t, i) => `<button class="row in" style="--i:${Math.min(i, 14)}" data-id="${t.id}"><div class="pic">${pic(t, 'thumb', 60, 60)}</div>
@@ -119,6 +119,14 @@ function play(on) {
   const tick = n => { setTime(S.t + (n - last) / 1000 * (b - a) / 16, true); last = n; if (S.t >= b) return play(false); playing = requestAnimationFrame(tick); };
   playing = requestAnimationFrame(tick);
 }
+let toggling = false;
+async function toggleFilter(id) {
+  if (toggling) return; const g = S.data.gear, on = g.filters.filter(f => f.id === id ? !f.on : f.on).map(f => f.id);
+  if (!on.length) return toast('Keep at least one on');
+  toggling = true; $('#ff').classList.add('busy'); $(`#ff [data-f="${id}"]`).setAttribute('aria-pressed', on.includes(id));
+  try { await api(`api/rig/${g.id}/filters`, 'PUT', { on }); compareCache = {}; await load(); } catch (e) { toast(e.message); }
+  toggling = false; if (S.tab === 'tonight') { renderTonight(); $(`#ff [data-f="${id}"]`)?.focus({ preventScroll: true }); }
+}
 function renderTonight() {
   const d = S.data, e = d.events, keep = view.scrollTop, was = S.t, again = !!$('.tonight');
   const next = e.moonrise && e.moonrise > e.sunset && e.moonrise < e.sunrise ? `rises ${hr(e.moonrise)}` : e.moonset && e.moonset > e.sunset && e.moonset < e.sunrise ? `sets ${hr(e.moonset)}` : e.illum > .5 ? 'up all night' : 'stays down';
@@ -127,15 +135,15 @@ function renderTonight() {
    <div class="clock"><button class="play" aria-label="Play the night">${PLAY}</button><time class="num"></time><div class="cond num"></div></div><div class="timeline">${timeline(d)}</div></section>
    <section class="side"><div class="verdict"><h1><i class="state ${d.verdict.status}"></i>${esc(d.verdict.title)}</h1><p>${esc(verdictText(d))}</p>
    <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>Clear</dt><dd>${d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl></div>
-   <div class="rest"><div id="hero"></div><div class="filters"><div class="seg" id="ff" role="group" aria-label="Filter">${[['any', 'Any'], ...(d.gear.dual_bw ? [['dual', d.gear.dual_name], ['none', 'No filter']] : [['dual', 'Emission'], ['none', 'Broadband']])].map(([v, l]) => `<button data-v="${v}" aria-pressed="${S.filter === v}">${esc(l)}</button>`).join('')}</div>
-   <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+   <div class="rest"><div id="hero"></div><div class="filters">${d.gear.filters.length > 1 ? `<div class="fset" id="ff" role="group" aria-label="Filters you have with you">${d.gear.filters.map(f => `<button data-f="${f.id}" aria-pressed="${f.on}"><i aria-hidden="true"></i>${esc(f.name)}</button>`).join('')}</div>` : ''}
+   <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
    <button class="btn ${S.mine ? 'on' : ''}" id="mine" aria-pressed="${S.mine}">My list</button><button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
    <div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
   S.dome = new Dome($('.dome canvas'), d, id => openTarget(id), calm);
   renderList();
   $('#scrub').addEventListener('input', ev => { play(false); setTime(+ev.target.value, true); });
   $('.play').onclick = () => play(!playing);
-  $('#ff').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; S.filter = b.dataset.v; $$('#ff button').forEach(x => x.setAttribute('aria-pressed', x === b)); S.shown = 14; renderList(); };
+  if ($('#ff')) $('#ff').onclick = ev => { const b = ev.target.closest('button'); if (b) toggleFilter(b.dataset.f); };
   $('#kind').onchange = ev => { S.kind = ev.target.value; renderList(); };
   $('#mine').onclick = ev => { S.mine = !S.mine; ev.currentTarget.classList.toggle('on', S.mine); ev.currentTarget.setAttribute('aria-pressed', S.mine); renderList(); };
   $('#gems').onclick = ev => { S.gems = !S.gems; ev.currentTarget.classList.toggle('on', S.gems); ev.currentTarget.setAttribute('aria-pressed', S.gems); renderList(); };
@@ -171,19 +179,20 @@ function renderSheet(t) {
   const pa = t.pa != null && t.w !== t.h && !tall ? ` Long axis is at position angle ${Math.round(t.pa)}°.` : '';
   sheet.innerHTML = `<div class="grab"></div><button class="close" aria-label="Close"><svg viewBox="0 0 18 18"><path d="M3 3l12 12M15 3L3 15"/></svg></button>
   <div class="frame" style="--ar:${(W / Hh).toFixed(3)}">${pic(t, 'frame', 150, Math.round(150 * Hh / W))}<svg class="outline" viewBox="0 0 ${W} ${Hh}" aria-hidden="true"><ellipse cx="${W / 2}" cy="${Hh / 2}" rx="${t.w / 2}" ry="${t.h / 2}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/></svg><span class="tag num">Your frame: ${(W / 60).toFixed(1)}° x ${(Hh / 60).toFixed(1)}°</span></div>
-  <div class="body"><h2 id="sheet-title">${esc(t.name)}</h2><p class="sub num">${t.ref && t.ref !== t.name ? esc(t.ref) + ', ' : ''}${kindName(t.kind)}, ${t.w}′ x ${t.h}′${t.mag ? `, mag ${t.mag}` : ''}</p>
+  <div class="body"><h2 id="sheet-title">${esc(t.name)}</h2><p class="sub num">${t.ref && t.ref !== t.name ? esc(t.ref) + ', ' : ''}${kindName(t.kind)}, ${size(t.w, t.h)}${t.mag ? `, mag ${t.mag}` : ''}</p>
   <div class="acts">${[['favorite', t.flag === 'favorite' ? 'On my list' : 'Add to my list'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div>
   ${t.note ? `<p class="note">${esc(t.note)}.</p>` : ''}${t.why.length ? `<p class="note">Tonight: ${esc(t.why.join(', '))}.</p>` : ''}
   <dl class="facts num"><div><dt>Shoot with</dt><dd>${esc(t.filter)}</dd></div><div><dt>Up tonight${t.clear_hours != null ? ', clear' : ''}</dt><dd>${H(t.hours)}${t.clear_hours != null ? ', ' + H(t.clear_hours) : ''}</dd></div><div><dt>Hours to goal</dt><dd>${H(t.need)}</dd></div>
   <div><dt>Peak height</dt><dd>${t.peak_alt}°</dd></div><div><dt>Meridian flip</dt><dd>${t.transit ? clock(t.transit) : 'none'}</dd></div><div><dt>Moon distance</dt><dd>${t.moon_sep == null ? 'n/a' : t.moon_sep + '°'}</dd></div></dl>
+  ${t.filters.length > 1 ? `<h3>Hours by filter</h3><table class="num byf"><tr><th></th><th>Tonight</th><th>High up, no Moon</th></tr>${t.filters.map(x => { const f = d.gear.filters.find(y => y.id === x.id); return `<tr class="${x.id === t.filter_id ? 'pick' : ''}"><td>${esc(f.name)}${f.on ? '' : ' (off)'}</td><td>${x.need == null ? 'n/a' : H(x.need)}</td><td>${H(x.ref)}</td></tr>`; }).join('')}</table>` : ''}
   <h3>Height through the night</h3><div class="chart" id="alt"></div>
   <h3>Hours to goal, high up with no Moon</h3><div class="cmp num">${refs.map(r => `<span>${esc(r[0])}</span><div><div class="bar" style="width:${Math.min(r[1], 400) / mx * 100}%"></div></div><b>${H(r[1])}</b>`).join('')}</div>
   ${t.dual && t.need_o3 && t.need_ha && t.ha ? `<p class="note num">Tonight, Ha needs ${H(t.need_ha)} and OIII ${H(t.need_o3)}.</p>` : ''}<p class="note">Estimates are good to about a factor of two.</p>
   <h3>Usable hours per night by month</h3><div class="months num" id="months"></div>
-  <h3>Framing</h3><p class="note" style="margin-top:0">${P[0] * P[1] > 1 ? `Plan a ${P[0]} by ${P[1]} mosaic to cover all of it.` : `Covers ${Math.round(t.frame.fill * 100)}% of the frame in its tightest direction.`}${tall ? ' Turn the camera to portrait.' : ''}${pa}</p>
+  <h3>Framing</h3><p class="note" style="margin-top:0">${P[0] * P[1] > 1 ? t.frame.score === 0 ? 'Far bigger than this frame. Try it with a camera lens.' : `Plan a ${P[0]} by ${P[1]} mosaic to cover all of it.` : `Covers ${Math.round(t.frame.fill * 100)}% of the frame in its tightest direction.`}${tall ? ' Turn the camera to portrait.' : ''}${pa}</p>
   <div id="expo"></div>
   <h3>Log a night by hand</h3><form class="grid" id="logf"><label class="field">Night of<input type="date" name="day" value="${lastNight}" required></label><label class="field">Hours<input type="number" name="hours" min="0.1" max="24" step="any" inputmode="decimal" required></label>
-  <label class="field wide">Filter<select name="filter">${[...new Set([t.filter, 'No filter', d.gear.dual_name].filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join('')}</select></label><label class="field wide">Notes<input name="notes" maxlength="1000"></label><button class="btn main wide">Save to log</button></form></div>`;
+  <label class="field wide">Filter<select name="filter">${[...new Set([t.filter, ...d.gear.filters.map(f => f.name), 'No filter'])].map(x => `<option>${esc(x)}</option>`).join('')}</select></label><label class="field wide">Notes<input name="notes" maxlength="1000"></label><button class="btn main wide">Save to log</button></form></div>`;
   wirePics(sheet); drawAlt(t); exposure(logCtx, $('#expo'), t);
   $$('[data-flag]', sheet).forEach(b => b.onclick = async () => { const f = t.flag === b.dataset.flag ? null : b.dataset.flag; try { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); toast(f ? ({ favorite: 'Added to your list', done: 'Marked done', hidden: 'Hidden from suggestions' })[f] : t.flag === 'favorite' ? 'Removed from your list' : 'Cleared'); await load(); refreshOpen(t.id); } catch (e) { toast(e.message); } });
   $('#copy').onclick = async () => { const s = `${hms(t.ra)}, ${dms(t.dec)}`; try { await navigator.clipboard.writeText(s); toast(`Copied ${s}`); } catch { toast(s); } };
@@ -234,7 +243,7 @@ async function renderOutlook() {
   const pickB = (t, l, dual) => t ? `<button data-night="${t.id}">${band({ dual })}<b>${esc(t.name)}</b><span>${esc(l)}, score ${Math.round(t.score)}</span></button>` : '<span></span>';
   view.innerHTML = `<div class="page"><h1>Next ten nights</h1><p>${esc(d.site.name)}. Scores assume clear sky, so you can weigh the forecast yourself.</p>${d.nights.map((n, i) => {
     const v = n.verdict, dt = new Date(n.day + 'T12:00:00Z'), f = o => dt.toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
-    return `<div class="night"><div class="d"><b>${i ? f({ weekday: 'long' }) : 'Tonight'}</b>${f({ month: 'short', day: 'numeric' })}</div>${moonSVG(n.events.illum, n.events.waxing)}<div class="x"><b><i class="state ${v.status}"></i>${v.cloud == null ? 'No forecast yet' : `${v.cloud}% cloud`}</b>${n.events.dark_hours} h dark, ${n.events.moonless_hours} h without Moon</div>${pickB(n.top.dual, d.gear.dual_name || 'No filter', true)}${pickB(n.top.broad, 'No filter', false)}</div>`; }).join('')}</div>`;
+    return `<div class="night"><div class="d"><b>${i ? f({ weekday: 'long' }) : 'Tonight'}</b>${f({ month: 'short', day: 'numeric' })}</div>${moonSVG(n.events.illum, n.events.waxing)}<div class="x"><b><i class="state ${v.status}"></i>${v.cloud == null ? 'No forecast yet' : `${v.cloud}% cloud`}</b>${n.events.dark_hours} h dark, ${n.events.moonless_hours} h without Moon</div>${pickB(n.top.dual, n.top.dual?.filter, true)}${pickB(n.top.broad, n.top.broad?.filter, false)}</div>`; }).join('')}</div>`;
   $$('[data-night]').forEach(b => b.onclick = () => openTarget(b.dataset.night));
 }
 /* Log */
@@ -249,7 +258,7 @@ const siteCtx = {
     await swap(VIEWS[S.tab]);
   }
 };
-siteCtx.useRig = async id => { if (id === S.data.gear.id) return; closeMenu(); try { await api(`api/gear/${id}/use`, 'PUT'); await siteCtx.saved(`Now planning with ${S.data.gears.find(g => g.id === id)?.name || 'this rig'}`); } catch (e) { toast(e.message); } };
+siteCtx.useRig = async id => { if (id === S.data.gear.id) return; closeMenu(); try { await api(`api/rig/${id}/use`, 'PUT'); await siteCtx.saved(`Now planning with ${S.data.gears.find(g => g.id === id)?.name || 'this rig'}`); } catch (e) { toast(e.message); } };
 const addRig = () => { closeMenu(); rigSheet(siteCtx, null); };
 const addSite = () => { closeMenu(); siteSheet(siteCtx, null); };
 let compareCache = {};
@@ -270,8 +279,9 @@ async function renderSettings() {
   const s = await api('api/settings'); if (S.tab !== 'settings') return;
   view.innerHTML = `<div class="page"><h1>Settings</h1><p>Every estimate comes from your sites and rigs.</p>
   <section class="block"><h2>Sites</h2><div id="sitelist"></div></section>
-  <section class="block"><h2>Gear</h2><div id="riglist"></div></section><p class="note" style="color:var(--faint);font-size:13.5px">Gear numbers are typical published values, and you can edit any of them. Weather from Open-Meteo and 7Timer. Images from the Digitized Sky Survey via CDS. Maps from OpenStreetMap contributors. Catalog positions from OpenNGC (CC BY-SA 4.0) and Stellarium. Star map from d3-celestial.</p></div>`;
-  siteList(siteCtx, $('#sitelist'), s, addSite); rigList(siteCtx, $('#riglist'), s);
+  <section class="block"><h2>Rigs</h2><div id="riglist"></div></section>
+  <section class="block"><h2>Equipment</h2><p>Everything you own, saved once. Rigs are built from it.</p><div id="kitlist"></div></section><p class="note" style="color:var(--faint);font-size:13.5px">Gear numbers are typical published values, and you can edit any of them. Weather from Open-Meteo and 7Timer. Images from the Digitized Sky Survey and the Mellinger Milky Way panorama via CDS. Maps from OpenStreetMap contributors. Catalog positions from OpenNGC (CC BY-SA 4.0) and Stellarium. Star map from d3-celestial.</p></div>`;
+  siteList(siteCtx, $('#sitelist'), s, addSite); rigList(siteCtx, $('#riglist'), $('#kitlist'), s);
 }
 /* Shell */
 async function load() { const r = await api(`api/tonight${S.site ? `?site=${encodeURIComponent(S.site)}` : ''}`).catch(e => { if (e.status === 404 && S.site) { S.site = null; return api('api/tonight'); } throw e; }); S.data = r; S.site = r.site.id; S.loaded = Date.now(); renderSites(); }
@@ -281,7 +291,7 @@ function renderSites() { $('#site-now').textContent = shortName(S.data.site.name
 function closeMenu(refocus) { const m = $('#site-menu'); if (m.hidden) return; m.hidden = true; $('#site-btn').setAttribute('aria-expanded', false); if (refocus) $('#site-btn').focus(); }
 async function openMenu() {
   const m = $('#site-menu');
-  const draw = c => { m.innerHTML = `<div class="opts"><h3>Site</h3>${S.data.sites.map(s => { const r = c?.sites.find(x => x.id === s.id), v = r?.verdict; return `<button data-s="${s.id}" aria-current="${s.id === S.site}"><i class="state ${v?.status || ''}"></i><span><b>${esc(s.name)}</b><small class="num">Bortle ${s.bortle}${v ? `, ${esc(v.title.toLowerCase())}${v.clear_hours != null ? `, ${H(v.clear_hours)} clear` : ''}` : c === null ? '' : ', checking tonight'}</small></span></button>`; }).join('')}<h3>Gear</h3>${S.data.gears.map(g => `<button data-g="${g.id}" aria-current="${g.id === S.data.gear.id}"><i class="state ${g.id === S.data.gear.id ? 'sel' : ''}"></i><span><b>${esc(g.name)}</b></span></button>`).join('')}</div><div class="foot"><a class="btn" href="#compare">Compare sites</a><button class="btn" data-new>Add site</button><button class="btn" data-newrig>Add rig</button></div>`; };
+  const draw = c => { m.innerHTML = `<div class="opts"><h3>Site</h3>${S.data.sites.map(s => { const r = c?.sites.find(x => x.id === s.id), v = r?.verdict; return `<button data-s="${s.id}" aria-current="${s.id === S.site}"><i class="state ${v?.status || ''}"></i><span><b>${esc(s.name)}</b><small class="num">Bortle ${s.bortle}${v ? `, ${esc(v.title.toLowerCase())}${v.clear_hours != null ? `, ${H(v.clear_hours)} clear` : ''}` : c === null ? '' : ', checking tonight'}</small></span></button>`; }).join('')}<h3>Gear</h3>${S.data.gears.map(g => `<button data-g="${g.id}" aria-current="${g.id === S.data.gear.id}"><i class="state ${g.id === S.data.gear.id ? 'sel' : ''}"></i><span><b>${esc(g.name)}</b></span></button>`).join('')}</div><div class="foot"><a class="btn" href="#compare">Compare sites</a><button class="btn" data-new>Add site</button><button class="btn" data-newrig>Build rig</button></div>`; };
   draw(); m.hidden = false; $('#site-btn').setAttribute('aria-expanded', true); $('[aria-current=true]', m)?.focus({ preventScroll: true });
   let c = null; try { c = await compare(); } catch {}
   if (!m.hidden) { const f = document.activeElement?.dataset?.s; draw(c); if (f) $(`[data-s="${f}"]`, m)?.focus({ preventScroll: true }); }

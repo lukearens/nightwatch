@@ -184,3 +184,15 @@ NGC7789|Caroline's Rose|open cluster|||16x16|21.0|
 M67|M67|open cluster|||30x30|21.0|
 M39|M39|open cluster|||32x32|20.8|
 NGC752|NGC 752|open cluster|||50x50|21.5|
+# Wide fields for camera lenses
+@275,-15|*Summer Milky Way, Sagittarius to Scutum|milky way|||1800x1200|20.8|Lowest part sits near the southern horizon from South Dakota
+@308,40|*Cygnus Milky Way|milky way|||2100x1300|21.2|The dark Great Rift runs through it
+@308,42|*Cygnus Ha complex|emission|90|10|900x600||North America, Pelican, Sadr and the glow between them
+@297,30|*Summer Triangle|milky way|||3000x2100|21.4|Vega, Deneb and Altair with the Milky Way between them
+@25,60|Cassiopeia and Perseus Milky Way|milky way|||2400x1500|21.8|Heart, Soul, Double Cluster and Pacman in one sweep
+@83.8,2|*Orion, the whole constellation|emission|60|3|1200x900||Barnard's Loop, the Angelfish and the Orion Nebula together
+@84,-3.5|*Orion's Belt and Sword|emission|60|3|480x360||Flame, Horsehead and Orion Nebula together
+@92,15|Winter Milky Way, Auriga to Monoceros|milky way|||2700x1500|21.9|Fainter and calmer than the summer side
+@62,26|Taurus dust and the Pleiades|dark|||1000x700|24.0|Needs a dark site
+@335,60|Cepheus clouds|emission|60|4|900x600||Elephant's Trunk, Wizard and Flying Bat region
+@247,-24.5|*Rho Ophiuchi and Antares wide field|reflection|||700x500|22.8|Low from South Dakota, best from the dark site

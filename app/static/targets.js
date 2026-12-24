@@ -14,7 +14,7 @@ export function season(v, now) {
   const placed = !wait || v[now] >= 5;
   return { ok, now: placed, wait: placed ? 0 : wait, last: !wait && b === now, from: a, text: `Best ${a === b ? `in ${M[a]}` : `${s(a)} to ${s(b)}`}` };
 }
-const KINDS = { nebula: /emission|snr|planetary/, galaxy: /galaxy/, cluster: /cluster|globular/, dust: /reflection|dark/ };
+const KINDS = { nebula: /emission|snr|planetary/, galaxy: /galaxy/, cluster: /cluster|globular/, dust: /reflection|dark/, wide: /milky way/ };
 
 /* A season fits when two of its three months are among the best, or it holds the peak month */
 export function inSeason(s, v, pick, south) {
@@ -35,7 +35,7 @@ export function targetsPage(ctx) {
   const by = { score: (a, b) => b.t.score - a.t.score, season: (a, b) => a.s.wait - b.s.wait || b.s.last - a.s.last || b.t.score - a.t.score, easy: (a, b) => a.t.ref_hours[site] - b.t.ref_hours[site] || b.t.score - a.t.score, name: (a, b) => a.t.name.localeCompare(b.t.name) };
   view.innerHTML = `<div class="page"><h1>Targets</h1><p id="tsum"></p><div class="tbar"><div class="seg" role="group" aria-label="Which targets"><button data-mode="mine">My list</button><button data-mode="all">All ${all.length}</button></div>
     <select id="tseason" aria-label="Season"><option value="">Any season</option><option value="now">Well placed now</option><optgroup label="Best in">${SEASONS.map(x => `<option value="${x[0]}">${x[1]}</option>`).join('')}</optgroup><optgroup label="Best in month">${M.map((m, i) => `<option value="${i}">${m}</option>`).join('')}</optgroup></select>
-    <select id="tkind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust']].map(([k, l]) => `<option value="${k}" ${st.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select id="tkind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([k, l]) => `<option value="${k}" ${st.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <select id="tsort" aria-label="Sort by">${[['score', 'Best tonight'], ['season', 'Next in season'], ['easy', 'Fewest hours'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${st.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <input type="search" id="tq" placeholder="Name or number" aria-label="Search targets" value="${esc(st.q)}"></div><div id="tlist"></div></div>`;
   const summary = () => { const m = mine(), n = m.filter(x => x.s.now).length; $('#tsum').textContent = m.length ? `${m.length} on your list, ${n} well placed now at ${data.site.name}.` : 'Tap the plus on anything you want to shoot. Your list is then sorted by season for you.'; };

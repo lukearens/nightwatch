@@ -197,6 +197,7 @@ def match(obj, ra, dec, aliases):
     if ra is None or dec is None: return None
     best, val = None, 1.0
     for t in engine.TARGETS:
+        if max(t["w"], t["h"]) > 500: continue      # wide fields would claim nearly anything
         x = math.radians(ra - t["ra"]) * math.cos(math.radians(dec))
         sep = math.degrees(math.hypot(math.atan2(math.sin(x), math.cos(x)), math.radians(dec - t["dec"])))
         r = sep / (max(t["w"], t["h"]) / 120 + 0.25)
