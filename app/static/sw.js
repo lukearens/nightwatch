@@ -1,4 +1,4 @@
-const V = 'nightwatch-15', SHELL = ['./', 'style.css', 'app.js', 'dome.js', 'sky.json', 'sites.js', 'targets.js', 'gear.js', 'photo.js', 'library.js', 'gear.json', 'leaflet.js', 'leaflet.css', 'font.woff2', 'icon.svg', 'manifest.webmanifest'];
+const V = 'nightwatch-16', SHELL = ['./', 'style.css', 'app.js', 'dome.js', 'sky.json', 'sites.js', 'targets.js', 'gear.js', 'photo.js', 'library.js', 'gear.json', 'leaflet.js', 'leaflet.css', 'font.woff2', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 /* Network first, so the NAS is always the source of truth. The last good copy covers a dead signal. */
