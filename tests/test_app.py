@@ -43,8 +43,8 @@ def test_night_rollover():
 def test_optics_and_mosaic():
     o = e.optics(e.DEFAULTS["gear"])
     assert o["scale"] == pytest.approx(1.915, abs=.01) and o["fov_w"] / 60 == pytest.approx(3.32, abs=.02)
-    assert not e.framing({"w": 60, "h": 190}, e.DEFAULTS["gear"])["mosaic"]
-    assert e.framing({"w": 200, "h": 180}, e.DEFAULTS["gear"])["panels"] == [1, 2]
+    assert not e.framing({"w": 60, "h": 190, "pa": 90}, e.DEFAULTS["gear"])["mosaic"]
+    assert e.framing({"w": 200, "h": 180, "pa": 90}, e.DEFAULTS["gear"])["panels"] == [1, 2]
 
 def test_horizon_blocks():
     s = copy.deepcopy(HOME); s["horizon"] = [[0, 0], [90, 0], [135, 70], [225, 70], [270, 0]]
@@ -329,3 +329,20 @@ def test_images_are_cached(client):
     for _ in range(2): assert client.get("/api/img/m42?view=frame").content.startswith(b"\xff\xd8")
     assert client.calls.count("alasky.cds.unistra.fr") == 1
     assert client.get("/api/img/..%2f").status_code == 404
+
+def test_camera_angle():
+    g = rig((NONE, ULT))["gear"]; f = lambda i, **k: e.framing({**e.TARGETS[e.BY_ID[i]], **k}, g)
+    assert f("m57")["angle"] == 90 and f("ngc6992")["angle"] == 90           # fits level, so leave the camera alone
+    m31 = f("m31"); assert m31["angle"] % 90 and abs(m31["angle"] - 35) <= 10 and m31["fill"] < 1 < m31["level_fill"] and not m31["mosaic"]
+    assert f("ic434")["angle"] == 0 and f("ic434")["tall"] and f("barnard-s-loop-section")["panels"] == [2, 1]
+    assert f("m31", pa=0)["angle"] == 0 and f("m31", pa=0)["tall"] and f("m31", pa=90)["angle"] == 90
+    for pa in range(0, 180, 7):
+        r = f("m31", pa=pa); assert -45 <= r["up"] <= 45 and r["fill"] <= r["level_fill"] + .001
+    assert all(t["w"] >= t["h"] and 0 <= t["pa"] <= 180 for t in e.TARGETS)
+
+def test_merged_targets_keep_their_history(client):
+    import app.main as m
+    m.query("INSERT INTO flags VALUES('sh2-184','favorite')"); m.query("INSERT INTO log(target,day,filter,hours,site) VALUES('sh2-240','2026-12-01','x',2,'s')")
+    m.init_db()
+    t = by(client.get("/api/tonight").json()["targets"])
+    assert t["ngc281"]["flag"] == "favorite" and t["spaghetti-nebula-simeis-147"]["logged"] == 2

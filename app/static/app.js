@@ -47,8 +47,20 @@ function stand(t, W, Hh) {
   const a = r() * 180, q = t.kind === 'galaxy' ? Math.max(.25, t.h / t.w) : .75, m = Hh * .42;
   return `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="${id}"><stop offset="0" stop-color="${c[0]}" stop-opacity=".85"/><stop offset=".45" stop-color="${c[1]}" stop-opacity=".3"/><stop offset="1" stop-color="${c[1]}" stop-opacity="0"/></radialGradient></defs><rect width="${W}" height="${Hh}" fill="#080c14"/><ellipse cx="${cx}" cy="${cy}" rx="${m * 1.25}" ry="${m * 1.25 * q}" fill="url(#${id})" transform="rotate(${a} ${cx} ${cy})"/><ellipse cx="${cx + m * .2}" cy="${cy - m * .1}" rx="${m * .8}" ry="${m * .4}" fill="url(#${id})" opacity=".6" transform="rotate(${a + 50} ${cx} ${cy})"/>${s}</svg>`;
 }
-const pic = (t, v, W, Hh) => `<div class="ph">${stand(t, W, Hh)}</div><img alt="" loading="lazy" decoding="async" src="${t.photo ? `api/img/${t.id}/mine?view=${v}&v=${t.photo}` : `api/img/${t.id}?view=${v}${v === 'frame' ? `&f=${S.data.optics.fov_w.toFixed(1)}x${S.data.optics.fov_h.toFixed(1)}` : ''}`}">`;
-function wirePics(root) { $$('.pic img, .frame img', root).forEach(i => { const ok = () => i.naturalWidth && i.classList.add('in'); i.addEventListener('load', ok); ok(); i.addEventListener('error', () => i.remove()); }); }
+const pic = (t, v, W, Hh) => `<div class="ph">${stand(t, W, Hh)}</div><img alt="" decoding="async" data-src="${t.photo ? `api/img/${t.id}/mine?view=${v}&v=${t.photo}` : `api/img/${t.id}?view=${v}&c=${t.ra},${t.dec},${t.w}${v === 'frame' ? `&f=${S.data.optics.fov_w.toFixed(1)}x${S.data.optics.fov_h.toFixed(1)}_${t.frame.up}` : ''}`}">`;
+/* Browsers allow six connections at a time. Loading three pictures at once keeps the rest free for taps. */
+const picQ = []; let picN = 0;
+function nextPic() {
+  while (picN < 3 && picQ.length) {
+    const i = picQ.shift(); if (!i.isConnected || !i.dataset.src) continue;
+    let open = true; const done = () => { if (open) { open = false; picN--; clearInterval(gone); nextPic(); } };
+    const gone = setInterval(() => { if (!i.isConnected) { i.removeAttribute('src'); done(); } }, 500);
+    picN++; i.addEventListener('load', () => { i.classList.add('in'); done(); }); i.addEventListener('error', () => { i.remove(); done(); });
+    i.src = i.dataset.src; delete i.dataset.src;
+  }
+}
+const picSeen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { picSeen.unobserve(e.target); e.target.closest('.frame') ? picQ.unshift(e.target) : picQ.push(e.target); } nextPic(); }, { rootMargin: '300px', scrollMargin: '300px' });
+function wirePics(root) { $$('img[data-src]', root).forEach(i => picSeen.observe(i)); }
 
 /* Tonight */
 const span = () => [S.data.events.sunset ?? S.data.t0 + 6 * 3600, S.data.events.sunrise ?? S.data.t0 + 18 * 3600];
@@ -178,13 +190,14 @@ function showSheet(id, render, guardFn = null) {
 const hms = d => { const s = Math.round(d / 15 * 3600); return `${s / 3600 | 0}h ${s % 3600 / 60 | 0}m ${s % 60}s`; };
 const dms = d => { const s = Math.round(Math.abs(d) * 3600); return `${d < 0 ? '-' : '+'}${s / 3600 | 0}° ${s % 3600 / 60 | 0}′ ${s % 60}″`; };
 function renderSheet(t) {
-  const d = S.data, o = d.optics, tall = t.h > t.w, W = tall ? o.fov_h : o.fov_w, Hh = tall ? o.fov_w : o.fov_h, P = t.frame.panels;
+  const d = S.data, o = d.optics, F = t.frame, tall = F.tall, W = tall ? o.fov_h : o.fov_w, Hh = tall ? o.fov_w : o.fov_h, P = F.panels;
   const refs = d.sites.map(s => [s.name, t.ref_hours[s.id]]).sort((a, b) => a[1] - b[1]).slice(0, 8), mx = Math.max(...refs.map(r => Math.min(r[1], 400)));
   // Until mid afternoon, a new log entry is most likely about last night
   const lastNight = new Date(Date.now() - 15 * 3600e3).toLocaleDateString('en-CA', { timeZone: tz() });
-  const pa = t.pa != null && t.w !== t.h && !tall ? ` Long axis is at position angle ${Math.round(t.pa)}°.` : '';
+  const far = F.score === 0, mosaic = P[0] * P[1] > 1;
+  const turn = far ? '' : F.angle === 90 ? ' Keep the camera level, with the long side running east to west.' : ` Turn the camera ${F.angle === 0 ? 'upright, with the long side running north to south' : `so its long side is at ${F.angle}°, measured from north toward east`}.${!mosaic && F.level_fill > 1.05 ? ' Kept level, the target would run past the edges.' : ''} Check the angle with a plate solve, and shoot new flats after turning it.`;
   sheet.innerHTML = `<div class="grab"></div><button class="close" aria-label="Close"><svg viewBox="0 0 18 18"><path d="M3 3l12 12M15 3L3 15"/></svg></button>
-  <div class="frame" style="--ar:${t.photo ? 1.5 : (W / Hh).toFixed(3)}">${pic(t, 'frame', 150, Math.round(150 * Hh / W))}${t.photo ? '<span class="tag">Your photo</span>' : `<svg class="outline" viewBox="0 0 ${W} ${Hh}" aria-hidden="true"><ellipse cx="${W / 2}" cy="${Hh / 2}" rx="${t.w / 2}" ry="${t.h / 2}" ${t.kind === 'galaxy' && t.pa != null && !tall ? `transform="rotate(${90 - t.pa} ${W / 2} ${Hh / 2})"` : ''} fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/></svg><span class="tag num">Your frame: ${(W / 60).toFixed(1)}° x ${(Hh / 60).toFixed(1)}°</span>`}</div>
+  <div class="frame" style="--ar:${t.photo ? 1.5 : (W / Hh).toFixed(3)}">${pic(t, 'frame', 150, Math.round(150 * Hh / W))}${t.photo ? '<span class="tag">Your photo</span>' : `<svg class="outline" viewBox="0 0 ${W} ${Hh}" aria-hidden="true">${t.rough ? '' : `<ellipse cx="${W / 2}" cy="${Hh / 2}" rx="${t.w / 2}" ry="${t.h / 2}" transform="rotate(${90 - t.pa + F.up} ${W / 2} ${Hh / 2})" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`}</svg><span class="north" title="North"><svg viewBox="0 0 34 34" aria-label="North arrow" role="img"><g transform="rotate(${F.up} 17 17)"><path d="M17 29V13m-4 5 4-6 4 6"/><text x="17" y="9" text-anchor="middle" transform="rotate(${-F.up} 17 6)">N</text></g></svg></span><span class="tag num">Your frame: ${(W / 60).toFixed(1)}° x ${(Hh / 60).toFixed(1)}°, camera ${F.angle === 90 ? 'level' : F.angle === 0 ? 'upright' : `at ${F.angle}°`}${t.rough ? '' : '<br>Dashed line: rough edge of the target'}</span>`}</div>
   <div class="body"><h2 id="sheet-title">${esc(t.name)}</h2><p class="sub num">${t.ref && t.ref !== t.name ? esc(t.ref) + ', ' : ''}${kindName(t.kind)}, ${size(t.w, t.h)}${t.mag ? `, mag ${t.mag}` : ''}</p>
   <div class="acts">${[['favorite', t.flag === 'favorite' ? 'On my list' : 'Add to my list'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div><div id="photo"></div>
   ${t.note ? `<p class="note">${esc(t.note)}.</p>` : ''}${t.why.length ? `<p class="note">Tonight: ${esc(t.why.join(', '))}.</p>` : ''}
@@ -195,7 +208,7 @@ function renderSheet(t) {
   <h3>Hours to goal, high up with no Moon</h3><div class="cmp num">${refs.map(r => `<span>${esc(r[0])}</span><div><div class="bar" style="width:${Math.min(r[1], 400) / mx * 100}%"></div></div><b>${H(r[1])}</b>`).join('')}</div>
   ${t.dual && t.need_o3 && t.need_ha && t.ha ? `<p class="note num">Tonight, Ha needs ${H(t.need_ha)} and OIII ${H(t.need_o3)}.</p>` : ''}<p class="note">Estimates are good to about a factor of two.</p>
   <h3>Usable hours per night by month</h3><div class="months num" id="months"></div>
-  <h3>Framing</h3><p class="note" style="margin-top:0">${P[0] * P[1] > 1 ? t.frame.score === 0 ? 'Far bigger than this frame. Try it with a camera lens.' : `Plan a ${P[0]} by ${P[1]} mosaic to cover all of it.` : `Covers ${Math.round(t.frame.fill * 100)}% of the frame in its tightest direction.`}${tall ? ' Turn the camera to portrait.' : ''}${pa}</p>
+  <h3>Framing</h3><p class="note" style="margin-top:0">${P[0] * P[1] > 1 ? far ? 'Far bigger than this frame. Try it with a camera lens.' : `Plan a ${P[0]} by ${P[1]} mosaic to cover all of it.` : `Covers ${Math.round(F.fill * 100)}% of the frame in its tightest direction.`}${turn}</p>
   <div id="expo"></div>
   <h3>Log a night by hand</h3><form class="grid" id="logf"><label class="field">Night of<input type="date" name="day" value="${lastNight}" required></label><label class="field">Hours<input type="number" name="hours" min="0.1" max="24" step="any" inputmode="decimal" required></label>
   <label class="field wide">Filter<select name="filter">${[...new Set([t.filter, ...d.gear.filters.map(f => f.name), 'No filter'])].map(x => `<option>${esc(x)}</option>`).join('')}</select></label><label class="field wide">Notes<input name="notes" maxlength="1000"></label><button class="btn main wide">Save to log</button></form></div>`;

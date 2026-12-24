@@ -1,13 +1,15 @@
 # ref|name|kind|Ha (Rayleigh)|OIII (Rayleigh)|size arcmin (WxH, blank=catalog)|dust/broadband mag per sq arcsec (blank=computed)|note
-# A * before the name marks a showpiece. REF@ra,dec overrides the catalog position to center a group.
+# A * before the name marks a showpiece. REF@ra,dec overrides the catalog position to center what matters.
+# A size may end in @angle: the long side's position angle, from north toward east. Without it the shape is upright.
+# A size ending in ~ is only a guess at something without a clear edge, so no outline is drawn.
 # Line strengths and dust brightness are rough hand estimates for the typical outer structure, not measurements.
-NGC7000|*North America Nebula|emission|180|35|120x100||Pairs with the Pelican in one frame
-IC5070|*Pelican Nebula|emission|150|25|60x50||
-NGC6888|*Crescent Nebula|emission|200|60|20x12||The faint OIII shell needs far more time than the Ha
-IC1318|*Sadr Region|emission|130|15|150x100||
-NGC6960|*Western Veil (Witch's Broom)|snr|120|130|70x40||
-NGC6992|*Eastern Veil|snr|140|150|75x30||
-@312.75,30.67|*Cygnus Loop (whole Veil)|snr|60|60|190x160||Slightly larger than one frame in height
+NGC7000@314.82,44.58|*North America Nebula|emission|180|35|159x120@10||Pairs with the Pelican in one frame
+IC5070@312.86,44.15|*Pelican Nebula|emission|150|25|72x60@0||
+NGC6888@303.04,38.34|*Crescent Nebula|emission|200|60|19x12.5@41||The faint OIII shell needs far more time than the Ha
+IC1318|*Sadr Region|emission|130|15|150x100~||
+NGC6960@311.7,30.51|*Western Veil (Witch's Broom)|snr|120|130|91x38@157||
+NGC6992@314.09,31.39|*Eastern Veil|snr|140|150|81x34@160||
+@312.9,30.7|*Cygnus Loop (whole Veil)|snr|60|60|179x169@0||Slightly larger than one frame on a 405mm scope
 IC5146|*Cocoon Nebula|emission|120|5|12x12||Dust lane makes the wide frame, best with broadband added
 Sh2-101|Tulip Nebula|emission|120|30|16x9||
 Sh2-112|Sh2-112|emission|110|15|15x15||
@@ -15,7 +17,7 @@ Sh2-115|Sh2-115 and Abell 71|emission|70|10|50x30||
 Sh2-119|Clamshell Nebula|emission|45|5|160x120||
 Sh2-106|Celestial Snow Angel|emission|200|20|3x3||
 @302.0,35.5|WR 134 Ring|emission|60|35|35x30||
-NGC6820|Sh2-86 and NGC 6820|emission|110|20|40x30||
+NGC6820@295.8,23.22|Sh2-86 and NGC 6820|emission|110|20|44x34@45||
 M27|*Dumbbell Nebula|planetary|600|1200|8x6||Outer halo is the long exposure goal
 M57|*Ring Nebula|planetary|800|1500|2x2||
 M97|*Owl Nebula|planetary|150|350|3.4x3.3||Can share a frame with M108
@@ -36,63 +38,61 @@ Sh2-216|Sh2-216|planetary|15|5|100x100||Very faint, a long project
 Sh2-129|*Flying Bat (Ou4 is the Squid)|emission|45|4|140x100||The Squid in OIII is a multi season project
 Sh2-132|*Lion Nebula|emission|70|20|60x50||
 Sh2-155|*Cave Nebula|emission|90|8|50x30||
-Sh2-157|Lobster Claw|emission|80|15|60x50||Fits with the Bubble Nebula
+Sh2-157@348.87,60.06|Lobster Claw|emission|80|15|84x51@20||Fits with the Bubble Nebula
 NGC7635|*Bubble Nebula|emission|180|45|15x8||M52 is in the same frame
 NGC7538|NGC 7538|emission|150|25|9x6||
 NGC7380|*Wizard Nebula|emission|140|30|25x25||
 IC1396|*Elephant's Trunk region|emission|90|10|170x140||
-NGC7822|*NGC 7822 and Cederblad 214|emission|110|20|100x100||
+NGC7822@0.79,67.54|*NGC 7822 and Cederblad 214|emission|110|20|140x95@0||
 NGC281|*Pacman Nebula|emission|200|40|35x30||
-IC1805|*Heart Nebula|emission|140|25|100x100||
-IC1848|*Soul Nebula|emission|120|20|120x60||
+IC1805@38.26,61.39|*Heart Nebula|emission|140|25|125x108@0||
+IC1848@43.71,60.4|*Soul Nebula|emission|120|20|117x69@90||
 IC59|Ghost of Cassiopeia (IC 59 and 63)|emission|60|0|20x20||Bright Gamma Cas glare
-Sh2-171|Sh2-171 core|emission|110|20|30x30||
+Sh2-171|Sh2-171 core|emission|110|20|30x30~||
 Sh2-170|Little Rosette|emission|60|8|20x20||
 Sh2-188|Shrimp Nebula|planetary|40|10|10x10||
-Sh2-184|Pacman wide field|emission|130|25|60x60||
-NGC896|Fish Head Nebula|emission|250|50|20x15||
-NGC1499|*California Nebula|emission|150|3|160x40||Fills the long side of the frame
-IC405|*Flaming Star Nebula|emission|100|8|37x19||Frame with IC 410
+NGC896@36.54,62.04|Fish Head Nebula|emission|250|50|20x15@90||
+NGC1499@60.07,36.37|*California Nebula|emission|150|3|172x50@124||Fills the long side of the frame
+IC405@79.03,34.46|*Flaming Star Nebula|emission|100|8|44x37@90||Frame with IC 410
 IC410|*Tadpoles Nebula|emission|140|35|40x30||
 IC417|Spider and Fly|emission|90|10|20x15||
-@84.75,28.0|*Spaghetti Nebula (Simeis 147)|snr|20|8|200x180||Two panel mosaic, dark site rewards it
-Sh2-224|Sh2-224|snr|12|4|55x30||Very faint
-Sh2-223|Sh2-223|snr|12|2|70x50||Very faint
-Sh2-221|Sh2-221|snr|10|2|120x100||Very faint
+@84.84,27.87|*Spaghetti Nebula (Simeis 147)|snr|20|8|205x185@90||Slightly larger than one frame on a 405mm scope
+Sh2-224|Sh2-224|snr|12|4|55x30~||Very faint
+Sh2-223|Sh2-223|snr|12|2|70x50~||Very faint
+Sh2-221|Sh2-221|snr|10|2|120x100~||Very faint
 Sh2-232|Sh2-232 group|emission|45|5|50x40||
-Sh2-205|Sh2-205|emission|25|3|120x100||
-Sh2-240|Sh2-240 core|snr|22|8|120x120||
+Sh2-205|Sh2-205|emission|25|3|120x100~||
 M1|*Crab Nebula|snr|400|500|6x4||
-IC443|*Jellyfish Nebula|snr|120|40|50x40||
-NGC2174|*Monkey Head Nebula|emission|170|45|40x30||
-IC2177|*Seagull Nebula|emission|130|25|120x40||
-NGC2237|*Rosette Nebula|emission|250|70|80x60||
-NGC2264|*Cone Nebula and Christmas Tree|emission|120|8|60x30||
+IC443@94.25,22.51|*Jellyfish Nebula|snr|120|40|48x44@0||
+NGC2174@92.43,20.54|*Monkey Head Nebula|emission|170|45|38x26@0||
+IC2177@106.51,-11.09|*Seagull Nebula|emission|130|25|162x78@10||
+NGC2237@97.96,4.95|*Rosette Nebula|emission|250|70|88x86@0||
+NGC2264@100.27,9.77|*Cone Nebula and Christmas Tree|emission|120|8|57x39@10||
 NGC2359|*Thor's Helmet|emission|120|170|22x15||
-IC434@85.3,-2.2|*Horsehead and Flame|emission|130|3|90x60||
-M42|*Orion Nebula|emission|1500|1000|85x60||Core needs separate short subs, around 10 s
-@84.0,-2.5|Barnard's Loop section|emission|60|2|200x130||
-@83.7,9.9|Angelfish Nebula (Sh2-264)|emission|35|3|270x240||
-Sh2-261|Lower's Nebula|emission|60|4|30x25||
+IC434@85.34,-2.46|*Horsehead and Flame|emission|130|3|122x54@0||
+M42@83.78,-5.35|*Orion Nebula|emission|1500|1000|89x72@0||Core needs separate short subs, around 10 s
+@89,-2|Barnard's Loop section|emission|60|2|260x110@0||
+@83.59,10.01|Angelfish Nebula (Sh2-264)|emission|35|3|338x317@0||
+Sh2-261@92.18,15.8|Lower's Nebula|emission|60|4|36x30@90||
 Sh2-280|Sh2-280|emission|40|4|40x40||
-Sh2-284|Sh2-284|emission|70|10|80x80||
+Sh2-284|Sh2-284|emission|70|10|40x40||
 Sh2-308|Dolphin Head Nebula|emission|12|60|40x35||Low altitude from South Dakota
-Sh2-249|Sh2-249|emission|55|5|60x40||
-Sh2-254|Sh2-254 to 258 group|emission|80|10|20x15||
+Sh2-249|Sh2-249|emission|55|5|60x40~||
+Sh2-254@93.14,18.0|Sh2-254 to 258 group|emission|80|10|21x13@78||
 Sh2-263|Sh2-263|emission|35|2|15x15||
-M8|*Lagoon Nebula|emission|700|180|90x40||Low from South Dakota
+M8@270.96,-24.31|*Lagoon Nebula|emission|700|180|70x47@90||Low from South Dakota
 M20|*Trifid Nebula|emission|350|80|28x28||
 M16|*Eagle Nebula|emission|300|80|35x28||
 M17|*Omega Nebula|emission|700|180|40x30||
-Sh2-54|Sh2-54|emission|110|15|120x80||
+Sh2-54|Sh2-54|emission|110|15|120x80~||
 Sh2-82|Little Cocoon|emission|60|3|9x9||
-Sh2-91|Sh2-91|snr|20|20|60x40||
-Sh2-94|Sh2-94|snr|20|15|20x20||
-Sh2-64|Sh2-64 (W40)|emission|60|3|20x20||
-Sh2-27|Zeta Ophiuchi Nebula|emission|40|3|480x480||Lens target, many panels here
+Sh2-91@293.93,29.79|Sh2-91|snr|20|20|120x18@77||
+Sh2-94@291.98,31.48|Sh2-94|snr|20|15|24x5@20||
+Sh2-64|Sh2-64 (W40)|emission|60|3|20x20~||
+Sh2-27|Zeta Ophiuchi Nebula|emission|40|3|480x480~||Lens target, many panels here
 M31|*Andromeda Galaxy|galaxy|||||Fills the frame corner to corner
 M33|*Triangulum Galaxy|galaxy|||||Add L-Ultimate data for its HII regions
-M81@148.93,69.37|*Bode's Galaxy (with M82)|galaxy|||25x55|21.6|M82 is in the same frame
+M81@148.93,69.37|*Bode's Galaxy (with M82)|galaxy|||55x27@0|21.6|M82 is in the same frame
 M82|Cigar Galaxy|galaxy|||||
 M101|*Pinwheel Galaxy|galaxy|||||
 M51|*Whirlpool Galaxy|galaxy|||||
@@ -100,15 +100,15 @@ M63|*Sunflower Galaxy|galaxy|||||
 M94|Cat's Eye Galaxy|galaxy||||21.6|
 M106|*M106|galaxy||||22.6|
 M64|Black Eye Galaxy|galaxy|||||
-M65@169.95,13.25|*Leo Triplet|galaxy|||35x30|22.3|M65, M66 and NGC 3628 together
+M65@169.95,13.27|*Leo Triplet|galaxy|||45x42@0|22.3|M65, M66 and NGC 3628 together
 M104|*Sombrero Galaxy|galaxy|||||
 M74|Phantom Galaxy|galaxy|||||
 M77|Squid Galaxy|galaxy|||||
 M83|Southern Pinwheel|galaxy|||||Low from South Dakota
-M95@161.3,11.75|M95 and M96|galaxy|||50x20|22.4|
-M86@186.95,13.1|*Markarian's Chain|galaxy|||90x50|22.6|
+M95@161.34,11.76|M95 and M96|galaxy|||50x12@80|22.4|
+M86@186.89,13.22|*Markarian's Chain|galaxy|||98x40@58|22.6|
 M100|M100|galaxy|||||
-M108@168.3,55.35|M108 with the Owl|galaxy|||50x25|22.3|
+M108@168.29,55.35|M108 with the Owl|galaxy|||56x14@144|22.3|
 M109|M109|galaxy|||||
 M49|M49|galaxy|||||
 M87|M87|galaxy|||||
@@ -122,11 +122,11 @@ NGC3521|Bubble Galaxy|galaxy|||||
 NGC4236|NGC 4236|galaxy|||||
 NGC4244|Silver Needle Galaxy|galaxy|||||
 NGC4565|*Needle Galaxy|galaxy||||22.4|
-NGC4631@190.76,32.35|*Whale and Hockey Stick|galaxy|||40x20|22.2|
+NGC4631@190.76,32.35|*Whale and Hockey Stick|galaxy|||46x16@134|22.2|
 NGC4559|NGC 4559|galaxy|||||
 NGC5907|Splinter Galaxy|galaxy|||||
 NGC6946|*Fireworks Galaxy|galaxy|||||NGC 6939 cluster in the same frame
-NGC7331@339.13,34.2|*NGC 7331 and Stephan's Quintet|galaxy|||40x20|22.2|
+NGC7331@339.14,34.2|*NGC 7331 and Stephan's Quintet|galaxy|||40x14@26|22.2|
 NGC7479|Superman Galaxy|galaxy|||||
 NGC925|NGC 925|galaxy|||||
 NGC1023|NGC 1023|galaxy|||||
@@ -135,30 +135,30 @@ IC342|*Hidden Galaxy|galaxy|||||
 IC10|IC 10|galaxy|||||
 IC2574|Coddington's Nebula|galaxy|||||
 NGC2146|NGC 2146|galaxy|||||
-NGC147@9.02,48.42|NGC 147 and NGC 185|galaxy|||65x25|23.5|
+NGC147@9.02,48.42|NGC 147 and NGC 185|galaxy|||72x18@100|23.5|
 M110|M110|galaxy|||||
 M45|*Pleiades|reflection|||110x90|22.8|Dust around it needs dark skies
 NGC7023|*Iris Nebula|reflection|||60x50|23.6|Surrounding dust is the challenge
-NGC1333|NGC 1333|reflection|||60x40|23.6|
+NGC1333|NGC 1333|reflection|||60x40~|23.6|
 M78|*M78|reflection|||50x40|23.0|
-IC2118|Witch Head Nebula|reflection|||180x60|23.8|
+IC2118@76.5,-7|Witch Head Nebula|reflection|||126x58@22|23.8|
 NGC1977|Running Man Nebula|reflection|||30x25|21.8|Usually framed with M42
 IC348|IC 348 dust|reflection|||60x60|24.0|
-NGC7129|NGC 7129|reflection|||40x30|23.8|
-VdB141|Ghost Nebula|reflection|||40x30|24.3|
-VdB152|Wolf's Cave Nebula|reflection|||60x40|24.3|
-VdB14|vdB 14 and 15|reflection|||80x60|24.0|
-IC4592|Blue Horsehead|reflection|||150x90|24.2|
+NGC7129|NGC 7129|reflection|||40x30~|23.8|
+VdB141|Ghost Nebula|reflection|||40x30~|24.3|
+VdB152@333.24,70.6|Wolf's Cave Nebula|reflection|||60x18@170|24.3|
+VdB14@52.36,59.44|vdB 14 and 15|reflection|||92x48@0|24.0|
+IC4592@243.19,-19.27|Blue Horsehead|reflection|||172x120@120|24.2|
 IC4604|*Rho Ophiuchi|reflection|||180x150|23.2|
 IC447|Dreyer's Nebula|reflection|||60x50|23.8|
-LDN1235|*Dark Shark Nebula|dark|||110x70|24.5|
-LDN1251|Rotten Fish Nebula|dark|||90x40|24.6|
+LDN1235|*Dark Shark Nebula|dark|||110x70~|24.5|
+LDN1251|Rotten Fish Nebula|dark|||90x40~|24.6|
 LDN1622|Boogeyman Nebula|dark|||50x40|24.0|
 LDN673|LDN 673|dark|||60x50|23.8|
-B150|Seahorse Nebula|dark|||60x20|24.4|
-B142|Barnard's E|dark|||60x40|22.8|
-@64.7,28.3|Taurus Molecular Cloud (B7, B10)|dark|||200x150|24.3|
-@148.9,69.0|Integrated Flux Nebula near M81|dark|||200x140|25.8|A true dark sky project
+B150@312.67,60.18|Seahorse Nebula|dark|||72x21@57|24.4|
+B142@295.17,10.97|Barnard's E|dark|||30x20@70|22.8|
+@64.7,28.3|Taurus Molecular Cloud (B7, B10)|dark|||200x150~|24.3|
+@148.9,69.0|Integrated Flux Nebula near M81|dark|||200x140~|25.8|A true dark sky project
 M13|*Hercules Cluster|globular|||||
 M92|M92|globular|||||
 M3|*M3|globular|||||
@@ -178,21 +178,21 @@ M36|M36|open cluster|||12x12|20.0|
 M38|M38 and NGC 1907|open cluster|||35x25|21.0|
 M11|Wild Duck Cluster|open cluster|||14x14|20.0|
 M52|M52|open cluster|||13x13|20.5|
-M46@114.8,-14.65|M46 and M47|open cluster|||80x40|21.0|
+M46@114.8,-14.65|M46 and M47|open cluster|||106x36@104|21.0|
 NGC457|Owl Cluster|open cluster|||13x13|20.0|
 NGC7789|Caroline's Rose|open cluster|||16x16|21.0|
 M67|M67|open cluster|||30x30|21.0|
 M39|M39|open cluster|||32x32|20.8|
 NGC752|NGC 752|open cluster|||50x50|21.5|
 # Wide fields for camera lenses
-@275,-15|*Summer Milky Way, Sagittarius to Scutum|milky way|||1800x1200|20.8|Lowest part sits near the southern horizon from South Dakota
-@308,40|*Cygnus Milky Way|milky way|||2100x1300|21.2|The dark Great Rift runs through it
-@308,42|*Cygnus Ha complex|emission|90|10|900x600||North America, Pelican, Sadr and the glow between them
-@297,30|*Summer Triangle|milky way|||3000x2100|21.4|Vega, Deneb and Altair with the Milky Way between them
-@25,60|Cassiopeia and Perseus Milky Way|milky way|||2400x1500|21.8|Heart, Soul, Double Cluster and Pacman in one sweep
-@83.8,2|*Orion, the whole constellation|emission|60|3|1200x900||Barnard's Loop, the Angelfish and the Orion Nebula together
-@84,-3.5|*Orion's Belt and Sword|emission|60|3|480x360||Flame, Horsehead and Orion Nebula together
-@92,15|Winter Milky Way, Auriga to Monoceros|milky way|||2700x1500|21.9|Fainter and calmer than the summer side
-@62,26|Taurus dust and the Pleiades|dark|||1000x700|24.0|Needs a dark site
-@335,60|Cepheus clouds|emission|60|4|900x600||Elephant's Trunk, Wizard and Flying Bat region
-@247,-24.5|*Rho Ophiuchi and Antares wide field|reflection|||700x500|22.8|Low from South Dakota, best from the dark site
+@275,-15|*Summer Milky Way, Sagittarius to Scutum|milky way|||1800x1200~|20.8|Lowest part sits near the southern horizon from South Dakota
+@308,40|*Cygnus Milky Way|milky way|||2100x1300~|21.2|The dark Great Rift runs through it
+@309.52,42.36|*Cygnus Ha complex|emission|90|10|765x495@55||North America, Pelican, Sadr and the glow between them
+@297,30|*Summer Triangle|milky way|||3000x2100~|21.4|Vega, Deneb and Altair with the Milky Way between them
+@25,60|Cassiopeia and Perseus Milky Way|milky way|||2400x1500~|21.8|Heart, Soul, Double Cluster and Pacman in one sweep
+@84.3,0.8|*Orion, the whole constellation|emission|60|3|1440x1080@15||Barnard's Loop, the Angelfish and the Orion Nebula together
+@84.08,-3.1|*Orion's Belt and Sword|emission|60|3|396x216@5||Flame, Horsehead and Orion Nebula together
+@92,15|Winter Milky Way, Auriga to Monoceros|milky way|||2700x1500~|21.9|Fainter and calmer than the summer side
+@62,26|Taurus dust and the Pleiades|dark|||1000x700~|24.0|Needs a dark site
+@335,60|Cepheus clouds|emission|60|4|900x600~||Elephant's Trunk, Wizard and Flying Bat region
+@247,-24.5|*Rho Ophiuchi and Antares wide field|reflection|||700x500~|22.8|Low from South Dakota, best from the dark site

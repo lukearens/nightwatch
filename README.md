@@ -45,6 +45,9 @@ When you mark a target Done, you can add your own finished picture. It replaces 
 ## How the numbers work
 For every 10 minutes of the night, the app estimates signal and sky background for each target, including moonlight, height and light pollution. "Hours to goal" is the time to reach a signal to noise ratio of 20 in 4x4 pixel blocks. Emission line strengths and dust brightness in `tools/curated.txt` are hand estimates, so treat hours as good to about a factor of two. Tune `SNR_GOAL` in `app/engine.py` if your results differ.
 
+## Camera angle
+Each target shows the camera angle that fits it best in your frame, and the picture at the top is turned to match. Nightwatch says to keep the camera level when that already fits, since turning it by hand means new flats. Angles are for the long side of the sensor, measured from north toward east, and 180° more gives the same framing. Your plate solving app may count angles differently, so compare its picture with this one the first time.
+
 ## Changing the target list
 Edit `tools/curated.txt`, then run `tools/build_catalog.py` with OpenNGC's `NGC.csv` and `addendum.csv` and Stellarium's `catalog.txt`.
 

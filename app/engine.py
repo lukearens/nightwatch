@@ -207,15 +207,31 @@ def is_dual(t):
 def framing(t, gear):
     o = optics(gear)
     W, H, w, h = o["fov_w"], o["fov_h"], t["w"], t["h"]
-    a, b = max(w / W, h / H), max(h / W, w / H)
-    fill, turned = (a, False) if a <= b else (b, True)
+    def cover(angle):
+        """How much of the frame the target's oval spans, with the long side of the sensor at this position angle."""
+        d = math.radians(angle - t["pa"]); c, s = math.cos(d), math.sin(d)
+        return math.hypot(w * c, h * s), math.hypot(w * s, h * c)
+    tight = lambda angle: max(cover(angle)[0] / W, cover(angle)[1] / H)
+    pan = lambda s, f: 1 if s <= f * 1.05 else math.ceil((s - f * 0.15) / (f * 0.85))
+    panels = lambda angle: (pan(cover(angle)[0], W), pan(cover(angle)[1], H))
+    along, turns = round(t["pa"] / 5) * 5 % 180, range(0, 180, 5)
+    best = min(turns, key=tight)
+    # An odd angle is a chore to set by hand, so try level, then upright, then square with the target
+    if tight(best) <= 1.05:
+        limits = ((90, 0.8), (0, 0.8), (along, min(0.95, tight(90))))
+        angle = next((a for a, most in limits if tight(a) <= max(most, tight(best) * 1.08)), best)
+    else:       # too big for one frame, so save panels
+        best = min(turns, key=lambda a: (math.prod(panels(a)), tight(a)))
+        angle = next((a for a in (90, 0, along) if math.prod(panels(a)) == math.prod(panels(best))), best)
+        if math.prod(panels(angle)) > 6: angle = 90     # a job for a shorter lens, whatever the angle
+    fill, (px, py) = tight(angle), panels(angle)
+    tall = angle < 45 or angle > 135
+    up = (angle - 180 if angle > 135 else angle) if tall else angle - 90      # position angle of the top of the picture
     score = float(np.interp(math.log10(max(fill, 0.003)),
                             np.log10([0.003, 0.02, 0.05, 0.12, 0.25, 0.4, 1.0, 1.4, 2.2, 4, 7]),
                             [0.05, 0.12, 0.3, 0.55, 0.85, 1, 1, 0.8, 0.55, 0.3, 0]))
-    long, short = (h, w) if turned else (w, h)
-    pan = lambda s, f: 1 if s <= f * 1.05 else math.ceil((s - f * 0.15) / (f * 0.85))
-    px, py = pan(long, W), pan(short, H)
-    return {"fill": round(fill, 3), "score": score, "panels": [px, py], "mosaic": px * py > 1}
+    return {"fill": round(fill, 3), "score": score, "panels": [px, py], "mosaic": px * py > 1,
+            "angle": angle, "tall": tall, "up": up, "level_fill": round(tight(90), 3)}
 
 PHYSICS = ("aperture", "focal", "reducer", "obstruction", *kit.SPEC)
 

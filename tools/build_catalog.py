@@ -41,10 +41,15 @@ for line in open(ROOT/'tools/curated.txt', encoding='utf-8'):
         if not c: print('MISSING', ref); continue
         ra, dec = float(c[1]), float(c[2])
     if center: ra, dec = map(float, center.split(','))
+    rough = size.endswith('~'); size, _, tilt = size.rstrip('~').partition('@')
     if size: w, h = map(float, size.split('x'))
     else:
         w = f(row['MajAx']); h = f(row['MinAx']) or w
         if not w: print('NOSIZE', ref); continue
+    # w is always the long side, and pa its angle from north toward east
+    pa = f(tilt) if tilt else f(row['PosAng']) if row and not size else None
+    if pa is None: pa = 90.0 if w >= h else 0.0
+    w, h = max(w, h), min(w, h)
     mag = f(row['V-Mag']) if row else None
     if sb: s = float(sb)
     elif ha or o3: s = None
@@ -54,7 +59,7 @@ for line in open(ROOT/'tools/curated.txt', encoding='utf-8'):
     label = re.sub(r'^(NGC|IC|LDN|VdB|B)(\d)', r'\1 \2', ref).replace('VdB','vdB')
     out.append(dict(id=re.sub(r'[^a-z0-9]+','-',(ref or name).lower()).strip('-'), ref=label, name=name, kind=kind,
       ra=round(ra,4), dec=round(dec,4), w=w, h=h, mag=mag, sb=round(s,2) if s else None,
-      ha=float(ha or 0), o3=float(o3 or 0), pa=f(row['PosAng']) if row else None, note=note, show=showpiece))
+      ha=float(ha or 0), o3=float(o3 or 0), pa=pa, rough=rough, note=note, show=showpiece))
 assert len({t['id'] for t in out}) == len(out)
 (ROOT/'app/data/targets.json').write_text(json.dumps(out, indent=0, ensure_ascii=False))
 print(len(out))

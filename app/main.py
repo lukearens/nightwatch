@@ -42,7 +42,14 @@ def init_db():
         c.executescript(library.SCHEMA)
         if "gear" not in [r["name"] for r in c.execute("PRAGMA table_info(log)")]:
             c.execute("ALTER TABLE log ADD COLUMN gear TEXT NOT NULL DEFAULT ''")
+        for old_id, new_id in MERGED.items():
+            c.execute("UPDATE log SET target=? WHERE target=?", (new_id, old_id))
+            c.execute("UPDATE OR IGNORE flags SET target=? WHERE target=?", (new_id, old_id))
+            c.execute("DELETE FROM flags WHERE target=?", (old_id,))
     c.close()
+
+# Catalog entries that turned out to be the same object under two names
+MERGED = {"sh2-184": "ngc281", "sh2-240": "spaghetti-nebula-simeis-147"}
 
 def query(sql, *a):
     c = db()
@@ -437,20 +444,20 @@ async def image(tid: str, view: Literal["thumb", "frame"] = "thumb"):
     t = engine.TARGETS[engine.BY_ID[tid]]
     if view == "frame":
         o = engine.optics(load_settings()["gear"])
-        turned = t["h"] > t["w"]
-        w, h = (o["fov_h"], o["fov_w"]) if turned else (o["fov_w"], o["fov_h"])
+        fr = engine.framing(t, load_settings()["gear"]); up = fr["up"]
+        w, h = (o["fov_h"], o["fov_w"]) if fr["tall"] else (o["fov_w"], o["fov_h"])
         px = (1200, round(1200 * h / w)) if w >= h else (round(1200 * w / h), 1200)
         fov = max(w, h) / 60
     else:
-        px, fov = (320, 320), min(max(t["w"], t["h"], 6) * 1.35 / 60, 40)
-    path = DATA / "images" / f"{tid}_{view}_{fov:.2f}_{px[0]}.jpg"
+        up, px, fov = 0, (320, 320), min(max(t["w"], t["h"], 6) * 1.35 / 60, 40)
+    path = DATA / "images" / f"{tid}_{view}_{fov:.2f}_{px[0]}_{t['ra']:g}_{t['dec']:g}_{up}.jpg"
     if not path.exists():
         async with IMG_GATE:
             if not path.exists():
                 try:
                     r = await app.state.http.get("https://alasky.cds.unistra.fr/hips-image-services/hips2fits", params={
                         "hips": "CDS/P/Mellinger/color" if fov > 12 else "CDS/P/DSS2/color", "ra": t["ra"], "dec": t["dec"], "fov": round(fov, 4),
-                        "width": px[0], "height": px[1], "projection": "TAN" if fov < 50 else "STG", "format": "jpg"}, timeout=40)
+                        "width": px[0], "height": px[1], "projection": "TAN" if fov < 50 else "STG", "rotation_angle": -up, "format": "jpg"}, timeout=40)
                     r.raise_for_status()
                     if not r.content.startswith(b"\xff\xd8"): raise ValueError("not a JPEG")
                 except (httpx.HTTPError, ValueError) as e:
