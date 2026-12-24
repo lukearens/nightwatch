@@ -314,6 +314,11 @@ def test_wheel_and_rotator():
     rows = [r("lead", 90, a, mid, 90), r("tilted", 80, mid, b, 35), r("level", 60, mid, b, 90)]
     assert [x["id"] for x in e.sequence(rows, ng)] == ["lead", "level"] and [x["id"] for x in e.sequence(rows, ng, rotator=True)] == ["lead", "tilted"]
     assert [x["turn"] for x in e.sequence(rows[:2], ng)] == [False, True]
+    assert not any(x["turn"] for x in e.sequence(rows[:2], ng, rotator=True))
+    rows3 = by(e.evaluate(BOTH, HOME, date(2026, 12, 24))); run = e.sequence(list(rows3.values()), e.site_night(HOME, date(2026, 12, 24)), picks={"ic1805", "ic1848", "m42"})
+    for x, y in zip(run, run[1:]):     # each switch is compared with the target just before it
+        gap = abs(rows3[x["id"]]["frame"]["angle"] - rows3[y["id"]]["frame"]["angle"]) % 180; assert y["turn"] == (min(gap, 180 - gap) > 10)
+    assert not run[0]["turn"]
     assert [x["prime"] for x in e.sequence(rows, ng)] == [True, False]
     early = [r("lead", 90, mid, b, 90), r("before", 60, a, mid, 90)]        # the best pick is not always the first one up
     assert [(x["id"], x["prime"]) for x in e.sequence(early, ng)] == [("before", False), ("lead", True)]

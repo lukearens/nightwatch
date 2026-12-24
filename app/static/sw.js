@@ -1,4 +1,4 @@
-const V = 'nightwatch-27', SHELL = ['./', 'style.css', 'app.js', 'dome.js', 'sky.json', 'sites.js', 'targets.js', 'gear.js', 'photo.js', 'names.js', 'library.js', 'gear.json', 'leaflet.js', 'leaflet.css', 'font.woff2', 'icon.svg', 'manifest.webmanifest'];
+const V = 'nightwatch-28', SHELL = ['./', 'style.css', 'app.js', 'dome.js', 'sky.json', 'sites.js', 'targets.js', 'gear.js', 'photo.js', 'names.js', 'library.js', 'gear.json', 'leaflet.js', 'leaflet.css', 'font.woff2', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 /* Answers marked no-store, like the page for visitors from outside, never replace the saved full app. */

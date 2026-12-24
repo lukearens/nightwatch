@@ -79,7 +79,7 @@ Add these to a rig under "Mount and accessories" and the plan changes to match.
 
 - **No filter wheel:** you pick the one filter on the camera. Targets that would take over 2.5 times longer with it than with your best filter are left out of the list, the sky and the suggested run. A note above the list says how many, and names the best one.
 - **Filter wheel:** several filters can be on at once, each target uses the best of them, and the run may switch.
-- **No rotator:** the run prefers targets that share a camera angle.
+- **No rotator:** the run prefers targets that share a camera angle. When a switch needs the camera turned by hand, a note above the list says when and which way, and whether the next target still fits if you leave the camera alone.
 - **Rotator:** every target gets its best angle.
 
 The Outlook page always shows both kinds of target, since you can change filters between nights.

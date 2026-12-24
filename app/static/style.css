@@ -109,6 +109,7 @@ svg{display:block}
 .hero .shade{position:absolute;inset:0;background:linear-gradient(transparent 30%,#06090fd9 88%)}
 .hero .cap{position:absolute;left:22px;right:22px;bottom:18px}
 .hero h2{font-size:28px;letter-spacing:-.03em;line-height:1.1;font-weight:620}
+.turn{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:var(--panel);box-shadow:inset 3px 0 0 var(--star);color:var(--dim);font-size:14.5px}.turn b{color:var(--star);font-weight:600}.turn[hidden]{display:none}
 .hero .cap p{color:#d3dbe4;margin-top:5px}.hero .cap .co{font-size:13.5px;color:#b9c4d0;margin-top:3px}
 .list{display:flex;flex-direction:column;margin-top:10px}
 .lhead{display:grid;grid-template-columns:minmax(0,1fr) 104px 48px;gap:16px;align-items:end;color:var(--dim);font-size:12.5px;line-height:1.35;padding:4px 0 6px}.lhead b{font-weight:550;white-space:nowrap}.lhead div span{display:flex;justify-content:space-between}.lhead i,.lhead em{font-style:normal}.lhead .sc{text-align:right}

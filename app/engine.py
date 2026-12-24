@@ -545,8 +545,8 @@ def sequence(results, ng, block=None, rotator=False, picks=()):
         if not ok: return []
         out = [(ok[0]["id"], max(a, ok[0]["start"]), min(b, ok[0]["end"]))]
     lead, near = max((rows[i] for i, _, _ in out), key=lambda r: r["score"]), _near(results, picks)
-    def turned(r):      # would the camera need turning by hand after the lead?
-        gap = abs(r["frame"]["angle"] - lead["frame"]["angle"]) % 180
+    def turned(r, other=lead):      # would the camera need turning by hand between these two?
+        gap = abs(r["frame"]["angle"] - other["frame"]["angle"]) % 180
         return min(gap, 180 - gap) > 10
     edges = [a] + [x for _, s, e in out for x in (s, e)] + [b]
     for lo, hi in list(zip(edges[::2], edges[1::2])):
@@ -559,9 +559,10 @@ def sequence(results, ng, block=None, rotator=False, picks=()):
             if e - s >= 5400 and v > val: best, val = (r["id"], s, e), v
         if best: out.append(best)
     top = ok[0]["id"] if ok else None
+    out.sort(key=lambda q: q[1])
     # "from" and "to" are the whole time it is well placed, which the timeline draws behind its slot
     return [{"id": i, "prime": i == top, "pick": i in picks, "near": i in near, "start": s, "end": e, "from": min(s, max(a, rows[i]["start"])),
-             "to": max(e, min(b, rows[i]["end"])), "turn": not rotator and turned(rows[i])} for i, s, e in sorted(out, key=lambda q: q[1])]
+             "to": max(e, min(b, rows[i]["end"])), "turn": not rotator and k > 0 and turned(rows[i], rows[out[k - 1][0]])} for k, (i, s, e) in enumerate(out)]
 
 def events(ng):
     """Sunset, darkness, dawn and Moon crossings, interpolated between samples."""
