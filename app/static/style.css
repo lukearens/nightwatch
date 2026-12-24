@@ -100,6 +100,9 @@ svg{display:block}
 .spark{width:104px;height:36px;overflow:visible}
 .band{display:inline-flex;gap:3px;flex:none}.band i{width:8px;height:8px;border-radius:50%;background:var(--star)}.band .h{background:var(--ha)}.band .o{background:var(--o3)}
 @media(hover:hover){.row:hover{background:var(--panel)}.hero:hover .pic img.in,.hero:hover .ph{transform:scale(1.03)}}
+.live{display:none;align-items:center;gap:10px;font-size:13.5px;color:var(--star);white-space:nowrap;min-width:0}.live span{overflow:hidden;text-overflow:ellipsis}.live b{flex:none;font-weight:600;font-size:12.5px;line-height:1;padding:4px 9px;border-radius:8px;background:var(--star);color:var(--bg)}
+.focus .live,#fcard .live{display:flex}.row.focus .why{display:none}.row.focus{background:var(--panel);box-shadow:inset 0 0 0 1.5px var(--star)}.hero.focus{box-shadow:0 0 0 2px var(--star)}.hero .live{margin-top:7px}.tl-seq .focus{box-shadow:inset 0 0 0 1.5px var(--star)}
+#fcard{display:none}
 .row:active,.hero:active{transform:scale(.99)}
 .row.in{animation:rise .5s var(--ease) both;animation-delay:calc(var(--i)*28ms)}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}}
@@ -199,6 +202,7 @@ form.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
  .filters{margin:22px 0 10px}
  .lhead{grid-template-columns:minmax(0,1fr) 62px;gap:13px;font-size:12px}.lhead .sc,.lhead em{display:none}
  .row{grid-template-columns:62px minmax(0,1fr) 62px;gap:13px}.row .pic{width:62px;height:62px}.row .spark{width:62px;height:24px}.row .score{display:none}
+ #fcard:not([hidden]){order:1;display:grid;grid-template-columns:52px minmax(0,1fr);gap:13px;align-items:center;text-align:left;padding:10px;margin-top:-12px;border-radius:16px;background:var(--panel)}#fcard .pic{width:52px;height:52px;border-radius:11px;position:relative;overflow:hidden}#fcard h3{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#fcard .live{justify-content:space-between;margin-top:3px}
  .clock time{font-size:26px}.clock .cond{font-size:13px}
  .hero .cap p{font-size:14px}.hero .cap{left:16px;right:16px;bottom:14px}.hero h2{font-size:24px}
  #sheet{top:auto;left:0;width:100%;height:92dvh;border-radius:22px 22px 0 0;transform:translateY(102%)}

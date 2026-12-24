@@ -9,7 +9,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const view = $('#view'), sheet = $('#sheet'), app = $('#app');
 const store = { get(k) { try { return localStorage.getItem(k) } catch { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} } };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const S = { data: null, site: store.get('site'), kind: '', q: '', gems: false, mine: false, shown: 14, dome: null, tab: '' };
+const S = { data: null, site: store.get('site'), kind: '', q: '', gems: false, mine: false, shown: 14, focus: null, dome: null, tab: '' };
 
 async function api(path, method = 'GET', body) {
   /* Everything but adding a log entry is safe to send twice, so one hiccup gets a quiet second try */
@@ -90,19 +90,41 @@ function matches() {
     && (!S.kind || (S.kind === 'cluster' ? /cluster|globular/.test(t.kind) : S.kind === 'nebula' ? /emission|snr|planetary/.test(t.kind) : S.kind === 'dust' ? /reflection|dark/.test(t.kind) : S.kind === 'wide' ? t.kind === 'milky way' : t.kind === S.kind))
     && (!S.gems || !t.show) && (!S.mine || t.flag === 'favorite') && (!q || (t.ref + t.name + t.kind).toLowerCase().replace(/\s+/g, '').includes(q)));
 }
+/* Shown on the focused target: where it is right now, and the way to its page */
+const LIVE = '<div class="live num"><span data-live></span><b>Details</b></div>';
+const stacked = matchMedia('(max-width:940px)');
+function liveText() {
+  const t = S.focus && S.data.targets.find(x => x.id === S.focus); if (!t || !S.dome) return;
+  const s = S.dome.where(t, S.t); $$('.focus [data-live], #fcard [data-live]', view).forEach(e => { if (e.textContent !== s) e.textContent = s; });
+}
+function markFocus() {
+  if (!$('.tonight')) return;
+  $$('.rest [data-id], .tl-seq [data-id]').forEach(b => { const on = b.dataset.id === S.focus; b.classList.toggle('focus', on); on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); });
+  const t = S.data.targets.find(x => x.id === S.focus), c = $('#fcard'); c.hidden = !t;
+  if (t && c.dataset.id !== t.id) { c.dataset.id = t.id; c.innerHTML = `<div class="pic">${pic(t, 'thumb', 60, 60)}</div><div><h3>${esc(t.name)}</h3>${LIVE}</div>`; if (stacked.matches) wirePics(c); }
+  S.dome?.select(S.focus); liveText();
+}
+/* One focused target, shared by the sky, the list and the timeline. It stays while the night plays. */
+function focusTarget(id, scroll) {
+  S.focus = id; const at = id ? matches().findIndex(t => t.id === id) : -1;
+  if (at > S.shown) { S.shown = at + 5; renderList(); } else markFocus();
+  if (!scroll || at < 0 || stacked.matches) return;
+  const el = $(`.rest [data-id="${id}"]`), r = el?.getBoundingClientRect(), v = view.getBoundingClientRect();
+  if (r && (r.top < v.top + 8 || r.bottom > v.bottom - 8)) view.scrollBy({ top: (r.top + r.bottom - v.top - v.bottom) / 2, behavior: calm ? 'auto' : 'smooth' });
+}
 const rowHTML = (t, i) => `<button class="row in" style="--i:${Math.min(i, 14)}" data-id="${t.id}"><div class="pic">${pic(t, 'thumb', 60, 60)}</div>
- <div><h3>${esc(t.name)}</h3><div class="meta num">${band(t)}<span>${needs(t)}${t.ref && t.ref !== t.name ? ', ' + esc(t.ref) : ''}</span></div><div class="why">${esc(t.why.join(', ') || kindName(t.kind))}</div></div>
+ <div><h3>${esc(t.name)}</h3><div class="meta num">${band(t)}<span>${needs(t)}${t.ref && t.ref !== t.name ? ', ' + esc(t.ref) : ''}</span></div><div class="why">${esc(t.why.join(', ') || kindName(t.kind))}</div>${LIVE}</div>
  ${spark(t, S.data)}<div class="score num" title="Score out of 100" aria-label="Score ${Math.round(t.score)} out of 100">${Math.round(t.score)}</div></button>`;
 const listHead = () => { const [a, b] = span(), near = t => Math.round(t / 3600) * 3600; return `<div class="lhead num"><span>The white part of each line is when to shoot</span><div><b>Height<em> in sky</em></b><span><i>${hr(near(a))}</i><i>${hr(near(b))}</i></span></div><b class="sc">Score</b></div>`; };
 function renderList() {
   const all = matches(), box = $('#list'), plain = !S.q && all.length;
   const hero = plain ? all[0] : null, rest = hero ? all.slice(1) : all;
-  $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap"><h2>${esc(hero.name)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p></div></button>` : '';
+  $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap"><h2>${esc(hero.name)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p>${LIVE}</div></button>` : '';
   box.innerHTML = (rest.length ? listHead() : '') + rest.slice(0, S.shown).map(rowHTML).join('') || (hero ? '' : `<p class="empty">${S.mine && !S.data.targets.some(t => t.flag === 'favorite') ? 'Your list is empty. Add targets from the Targets page.' : 'Nothing matches. Clear the search or pick a different filter.'}</p>`);
   $('#more').hidden = rest.length <= S.shown;
   $('#more').textContent = `Show ${Math.min(20, rest.length - S.shown)} more of ${rest.length - S.shown}`;
   wirePics($('.rest'));
-  S.dome?.setTargets(all.slice(0, 24));
+  S.dome?.setTargets(all.slice(0, 24)); markFocus();
 }
 function timeline(d) {
   const [a, b] = span(), X = t => (t - a) / (b - a) * 1000, tr = d.track, w = d.weather.hours;
@@ -126,7 +148,7 @@ function setTime(u, instant) {
   const h = near(S.data.weather.hours), k = near(S.data.weather.sky), sun = S.data.track.sun[Math.round((u - S.data.track.unix[0]) / 1800)];
   const phase = sun < -18 ? 'Fully dark' : sun < -12 ? 'Nearly dark' : 'Twilight', see = k?.seeing ? `, ${k.seeing <= 3 ? 'good' : k.seeing <= 5 ? 'average' : 'poor'} seeing` : '', tr = k?.transparency ? `, ${k.transparency <= 3 ? 'good' : k.transparency <= 5 ? 'average' : 'poor'} transparency` : '';
   $('.cond').innerHTML = h ? `${h.cloud}% cloud, ${F(h.temp)}, wind ${mph(h.wind)}<br>${phase}${see}${tr}` : phase;
-  S.dome?.setTime(u, instant);
+  S.dome?.setTime(u, instant); liveText();
 }
 let playing = 0;
 function play(on) {
@@ -149,7 +171,7 @@ function renderTonight() {
   const d = S.data, e = d.events, keep = view.scrollTop, was = S.t, again = !!$('.tonight');
   const next = e.moonrise && e.moonrise > e.sunset && e.moonrise < e.sunrise ? `rises ${hr(e.moonrise)}` : e.moonset && e.moonset > e.sunset && e.moonset < e.sunrise ? `sets ${hr(e.moonset)}` : e.illum > .5 ? 'up all night' : 'stays down';
   play(false); S.dome?.destroy(); S.dome = null;
-  view.innerHTML = `<div class="tonight"><section class="stage" aria-label="Sky tonight"><div class="dome"><canvas role="img" aria-label="Map of the sky overhead showing suggested targets. The same targets are in the list."></canvas></div>
+  view.innerHTML = `<div class="tonight"><section class="stage" aria-label="Sky tonight"><div class="dome"><canvas role="img" aria-label="Map of the sky overhead showing suggested targets. The same targets are in the list."></canvas></div><button id="fcard" hidden></button>
    <div class="clock"><button class="play" aria-label="Play the night">${PLAY}</button><time class="num"></time><div class="cond num"></div></div><div class="timeline">${timeline(d)}</div></section>
    <section class="side"><div class="verdict"><h1><i class="state ${d.verdict.status}"></i>${esc(d.verdict.title)}</h1><p>${esc(verdictText(d))}</p>
    <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>Clear</dt><dd>${d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl></div>
@@ -157,7 +179,7 @@ function renderTonight() {
    <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
    <button class="btn ${S.mine ? 'on' : ''}" id="mine" aria-pressed="${S.mine}">My list</button><button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
    <div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
-  S.dome = new Dome($('.dome canvas'), d, id => openTarget(id), calm);
+  S.dome = new Dome($('.dome canvas'), d, id => focusTarget(id, true), calm);
   renderList();
   $('#scrub').addEventListener('input', ev => { play(false); setTime(+ev.target.value, true); });
   $('.play').onclick = () => play(!playing);
@@ -171,12 +193,17 @@ function renderTonight() {
   if (again && was) { setTime(was, true); view.scrollTop = keep; }
   else { const goal = now > a && now < b ? now : d.sequence[0] ? Math.min(d.sequence[0].start + 5400, b) : (a + b) / 2; if (!calm) S.dome.setTime(goal - 2.4 * 3600, true); setTime(goal, calm); }
 }
-view.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) openTarget(b.dataset.id); });
+view.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (!b) return;
+  const id = b.dataset.id, inList = b.closest('.rest');
+  // First click focuses, the next one opens. On a phone the list is below the sky, so it opens right away.
+  if (S.tab !== 'tonight' || b.id === 'fcard' || S.focus === id || (inList && stacked.matches)) { if (S.tab === 'tonight') focusTarget(id); openTarget(id); }
+  else focusTarget(id, !inList);
+});
 
 /* Target sheet */
 let lastFocus, openId = null, guard = null;
 /* A guard may return false once to protect unsaved input */
-function closeSheet(force) { if (!openId || (force !== true && guard && !guard())) return; openId = guard = null; closeMenu(); app.classList.remove('sheet-open'); sheet.inert = true; sheet.style.transform = ''; S.dome?.select(null); lastFocus?.focus?.({ preventScroll: true }); }
+function closeSheet(force) { if (!openId || (force !== true && guard && !guard())) return; openId = guard = null; closeMenu(); app.classList.remove('sheet-open'); sheet.inert = true; sheet.style.transform = ''; S.dome?.select(S.focus); lastFocus?.focus?.({ preventScroll: true }); }
 async function openTarget(id) {
   if (!S.data) await load();
   const t = S.data.targets.find(x => x.id === id); if (!t) return;
@@ -247,7 +274,8 @@ function drawAlt(t) {
 }
 $('#scrim').onclick = () => closeSheet();
 addEventListener('keydown', e => {
-  if (!openId) return; if (e.key === 'Escape') closeSheet();
+  if (!openId) { if (e.key === 'Escape' && S.tab === 'tonight' && S.focus) focusTarget(null); return; }
+  if (e.key === 'Escape') closeSheet();
   if (e.key === 'Tab') { const f = $$('button,input,select,summary,[tabindex="0"]', sheet).filter(x => x.offsetParent !== null || x.tagName === 'svg'), i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f.at(e.shiftKey ? -1 : 0).focus(); } }
 });
 

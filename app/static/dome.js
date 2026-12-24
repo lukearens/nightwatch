@@ -8,7 +8,7 @@ export class Dome {
     Object.assign(this, { c: canvas, g: canvas.getContext('2d'), d: data, onPick, calm, targets: [], sel: null, hover: null, t: 0, goal: 0, pos: [], raf: 0, grow: calm ? 1 : 0 });
     this.sl = Math.sin(data.site.lat * R); this.cl = Math.cos(data.site.lat * R);
     this.ro = new ResizeObserver(() => { this.size(); this.dirty(); }); this.ro.observe(canvas);
-    canvas.onclick = e => { const p = this.near(e); if (p) onPick(p.id); };
+    canvas.onclick = e => onPick(this.near(e)?.id ?? null);
     canvas.onpointermove = e => { if (e.pointerType !== 'mouse') return; const p = this.near(e); if (p?.id !== this.hover) { this.hover = p?.id ?? null; canvas.style.cursor = p ? 'pointer' : 'default'; this.dirty(); } };
     canvas.onpointerleave = () => { this.hover = null; this.dirty(); };
     ready.then(() => this.dirty()); document.fonts?.ready.then(() => this.dirty());
@@ -32,6 +32,12 @@ export class Dome {
   xy(alt, az) { const q = (90 - alt) / 90 * this.r; return [this.w / 2 - q * Math.sin(az), this.w / 2 - q * Math.cos(az)]; }
   track(arr, t) { const u = this.d.track.unix, i = Math.max(0, Math.min(arr.length - 1.001, (t - u[0]) / 1800)), j = Math.floor(i); let a = arr[j], b = arr[j + 1]; if (arr === this.d.track.moon_az && Math.abs(b - a) > 180) b += b < a ? 360 : -360; return a + (b - a) * (i - j); }
   hz(azd) { const s = this.d.site, p = [...s.horizon].sort((a, b) => a[0] - b[0]); if (!p.length) return s.min_alt; azd = (azd % 360 + 360) % 360; let j = p.findIndex(q => q[0] >= azd), a, b, x = azd; if (j <= 0) { a = p.at(-1); b = p[0]; const w = b[0] + 360 - a[0] || 360; x = (azd - a[0] + 360) % 360; return Math.max(s.min_alt, a[1] + (b[1] - a[1]) * x / w); } a = p[j - 1]; b = p[j]; return Math.max(s.min_alt, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0] || 1)); }
+  /* Where a target is at a given time, in words */
+  where(t, u) {
+    const [a, z] = this.aa(t.ra, t.dec, this.lst(u)), az = (z / R + 360) % 360; if (a < 0) return 'Below the horizon';
+    const deg = `${Math.round(a)}° up`; if (a > 80) return `${deg}, nearly overhead`;
+    return `${deg} in the ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(az / 45) % 8]}${a < this.hz(az) ? ', too low or blocked' : ''}`;
+  }
   draw() {
     const { g, w, r } = this, c = w / 2, lst = this.lst(this.t), tr = this.d.track, sun = this.track(tr.sun, this.t), ma = this.track(tr.moon, this.t), maz = this.track(tr.moon_az, this.t) * R;
     const day = Math.max(0, Math.min(1, (sun + 18) / 18)), il = this.d.events.illum, glow = Math.max(0, Math.sin(ma * R)) * il;
@@ -54,12 +60,13 @@ export class Dome {
     g.restore();
     this.pos = []; const boxes = []; if (ma > 0) { const [x, y] = this.xy(ma, maz), q = Math.max(9, 12 * k); boxes.push([x - q, y - q, x + q, y + q]); } g.textBaseline = 'middle';
     const list = at && !this.targets.includes(at) ? [at, ...this.targets] : at ? [at, ...this.targets.filter(t => t !== at)] : this.targets;
-    list.forEach((t, i) => { const [a, z] = this.aa(t.ra, t.dec, lst); if (a < 2) return; const [x, y] = this.xy(a, z), low = a < this.hz(z / R), big = t.id === act; this.pos.push({ id: t.id, x, y, t, low, big, i }); });
-    for (const p of [...this.pos].reverse()) { const q = (p.big ? 6.5 : p.i < 6 ? 5 : 3.6) * Math.max(.85, Math.min(1.15, k)) * this.grow; g.globalAlpha = p.low ? .35 : 1; g.lineWidth = 2; g.strokeStyle = 'rgba(6,9,15,.8)'; g.beginPath(); g.arc(p.x, p.y, q + 1, 0, 7); g.stroke(); if (p.t.dual) { g.fillStyle = '#ff6157'; g.beginPath(); g.arc(p.x, p.y, q, Math.PI / 2, -Math.PI / 2); g.fill(); g.fillStyle = '#2cc5b4'; g.beginPath(); g.arc(p.x, p.y, q, -Math.PI / 2, Math.PI / 2); g.fill(); } else { g.fillStyle = '#f2c879'; g.beginPath(); g.arc(p.x, p.y, q, 0, 7); g.fill(); } }
+    list.forEach((t, i) => { const [a, z] = this.aa(t.ra, t.dec, lst); if (a < 2) return; const [x, y] = this.xy(a, z), low = a < this.hz(z / R), big = t.id === this.sel || t.id === this.hover; this.pos.push({ id: t.id, x, y, t, low, big, i }); });
+    const focus = this.sel && this.targets.length, fade = p => focus && !p.big ? .4 : 1;
+    for (const p of [...this.pos].reverse()) { const q = (p.big ? 6.5 : p.i < 6 ? 5 : 3.6) * Math.max(.85, Math.min(1.15, k)) * this.grow; g.globalAlpha = (p.low ? .35 : 1) * fade(p); g.lineWidth = 2; g.strokeStyle = 'rgba(6,9,15,.8)'; g.beginPath(); g.arc(p.x, p.y, q + 1, 0, 7); g.stroke(); if (p.t.dual) { g.fillStyle = '#ff6157'; g.beginPath(); g.arc(p.x, p.y, q, Math.PI / 2, -Math.PI / 2); g.fill(); g.fillStyle = '#2cc5b4'; g.beginPath(); g.arc(p.x, p.y, q, -Math.PI / 2, Math.PI / 2); g.fill(); } else { g.fillStyle = '#f2c879'; g.beginPath(); g.arc(p.x, p.y, q, 0, 7); g.fill(); } if (p.t.id === this.sel) { g.globalAlpha = 1; g.strokeStyle = '#f2c879'; g.lineWidth = 1.6; g.beginPath(); g.arc(p.x, p.y, q + 5, 0, 7); g.stroke(); } }
     g.globalAlpha = 1; g.font = `550 ${w < 420 ? 12 : 13}px "Instrument Sans",sans-serif`; let n = 0;
     for (const p of this.pos) { if (!p.big && (p.low || n >= (w < 420 ? 5 : 8))) continue; const s = p.t.name.replace(/ \(.*/, '').replace(/ Nebula$| Galaxy$| region$/i, ''), tw = g.measureText(s).width; let ok = null;
-      for (const side of (p.x > c ? [-1, 1] : [1, -1])) { const x = side > 0 ? p.x + 11 : p.x - 11 - tw, b = [x - 3, p.y - 9, x + tw + 3, p.y + 9]; if (b[0] < 2 || b[2] > w - 2) continue; if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; if (this.pos.some(o => o !== p && o.x > b[0] - 4 && o.x < b[2] + 4 && Math.abs(o.y - p.y) < 11) && !p.big) continue; ok = [x, b]; break; }
-      if (!ok) continue; boxes.push(ok[1]); n++; g.globalAlpha = this.grow; g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = 'rgba(6,9,15,.72)'; g.strokeText(s, ok[0], p.y); g.fillStyle = p.big ? '#f2c879' : '#eef2f6'; g.fillText(s, ok[0], p.y); }
+      for (const side of (p.x > c ? [-1, 1] : [1, -1])) { const off = p.t.id === this.sel ? 17 : 11, x = side > 0 ? p.x + off : p.x - off - tw, b = [x - 3, p.y - 9, x + tw + 3, p.y + 9]; if (b[0] < 2 || b[2] > w - 2) continue; if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; if (this.pos.some(o => o !== p && o.x > b[0] - 4 && o.x < b[2] + 4 && Math.abs(o.y - p.y) < 11) && !p.big) continue; ok = [x, b]; break; }
+      if (!ok) continue; boxes.push(ok[1]); n++; g.globalAlpha = this.grow * fade(p); g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = 'rgba(6,9,15,.72)'; g.strokeText(s, ok[0], p.y); g.fillStyle = p.big ? '#f2c879' : '#eef2f6'; g.fillText(s, ok[0], p.y); }
     g.globalAlpha = 1; g.textAlign = 'center'; g.fillStyle = '#9aa8b8'; g.font = '600 13px "Instrument Sans",sans-serif'; [['N', 0, -1], ['E', -1, 0], ['S', 0, 1], ['W', 1, 0]].forEach(([l, x, y]) => g.fillText(l, c + x * (r + 9), c + y * (r + 9))); g.textAlign = 'left';
   }
 }
