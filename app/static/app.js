@@ -126,6 +126,24 @@ function renderList() {
   wirePics($('.rest'));
   S.dome?.setTargets(all.slice(0, 24)); markFocus();
 }
+/* Conditions through the night. The column for the time on the slider is outlined. */
+function weatherPanel(d) {
+  const [a, b] = span(), e = d.events, hs = d.weather.hours.filter(h => h.t >= a - 1800 && h.t <= b + 1800);
+  if (!hs.length) return '<h2>Weather tonight</h2><p class="note">The forecast could not be loaded. It tries again every few minutes.</p>';
+  const s = e.dark_start || a, f = e.dark_end || b, inDark = h => h.t >= s - 1800 && h.t <= f + 1800, dark = hs.filter(inDark), use = dark.length ? dark : hs;
+  const nums = k => use.map(h => h[k]).filter(v => v != null), sky = d.weather.sky.filter(k => k.t >= s - 5400 && k.t <= f + 5400);
+  const avg = k => { const v = sky.map(x => x[k]).filter(x => x != null); return v.length ? v.reduce((x, y) => x + y) / v.length : null; };
+  const word = v => v == null ? 'n/a' : v <= 3.5 ? 'Good' : v <= 5.5 ? 'Average' : 'Poor', max = v => v.length ? Math.max(...v) : null, temps = nums('temp');
+  const gap = use.filter(h => h.temp != null && h.dew != null).map(h => h.temp - h.dew), dew = gap.length ? Math.min(...gap) : null, gust = max(nums('gust')), wind = max(nums('wind')), wet = max(nums('precip'));
+  const tiles = [['Low', temps.length ? F(Math.min(...temps)) : 'n/a'], gust != null ? ['Gusts', mph(gust)] : ['Wind', wind == null ? 'n/a' : mph(wind)],
+    [temps.length && Math.min(...temps) < 0 ? 'Frost' : 'Dew', dew == null ? 'n/a' : dew < 2.5 ? 'Likely' : dew < 5 ? 'Possible' : 'Unlikely'],
+    [temps.length && Math.max(...temps) < 1 ? 'Snow' : 'Rain', wet == null ? 'n/a' : `${Math.round(wet)}%`], ['Seeing', word(avg('seeing'))], ['Transparency', word(avg('transparency'))]];
+  const clear = h => h.cloud <= 35 && (h.precip || 0) < 30, bare = c => Math.round(c * 9 / 5 + 32) + '°', short = u => hr(u).replace(' ', '').toLowerCase().replace('m', '');
+  const col = h => `<button data-t="${h.t}" class="${inDark(h) ? '' : 'dusk'}" aria-label="${hr(h.t)}, ${h.cloud}% cloud${h.temp == null ? '' : `, ${F(h.temp)}`}${h.wind == null ? '' : `, wind ${mph(h.wind)}`}"><span>${short(h.t)}</span><b class="${clear(h) ? 'ok' : ''}" style="--c:${(.08 + h.cloud / 100 * .42).toFixed(2)}">${h.cloud}</b><span>${h.temp == null ? '' : bare(h.temp)}</span><span>${h.wind == null ? '' : Math.round(h.wind * .6214)}</span></button>`;
+  return `<h2>Weather tonight</h2><dl class="wx-sum num">${tiles.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+  <div class="wx-hours num"><div class="wx-key" aria-hidden="true"><span></span><span>Cloud</span><span>Temp</span><span>Wind</span></div><div class="wx-cols">${hs.map(col).join('')}</div></div>
+  <p class="tl-cap">Cloud in percent, wind in mph. Green hours are clear enough to shoot. The summary covers the dark hours. ${d.weather.source ? `From ${esc(d.weather.source)}, updated` : 'Updated'} ${clock(d.weather.fetched)}.</p>`;
+}
 function timeline(d) {
   const [a, b] = span(), X = t => (t - a) / (b - a) * 1000, tr = d.track, w = d.weather.hours;
   const col = s => s < -18 ? '#0b1220' : s < -12 ? '#14243d' : s < -6 ? '#24426a' : s < 0 ? '#5a6d92' : '#c99b76';
@@ -136,14 +154,19 @@ function timeline(d) {
   for (let t = h0, i = 0; t < b; t += 3600 * step) { const x = X(t) / 10; if (x > 3 && x < 97) hours += `<span style="left:${x}%">${hr(t)}</span>`; }
   const seq = d.sequence.map(s => { const t = d.targets.find(x => x.id === s.id), l = X(s.start) / 10; return `<button data-id="${s.id}" title="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}" style="left:${l}%;width:calc(${X(s.end) / 10 - l}% - 2px)">${esc(t.name)}</button>`; }).join('');
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
-  <input type="range" id="scrub" min="${a}" max="${b}" step="60" aria-label="Time of night"><div class="tl-head"></div><div class="tl-hours num">${hours}</div>
+  <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div><div class="tl-hours num">${hours}</div>
   ${seq ? `<div class="tl-seq">${seq}</div><p class="tl-cap">Suggested run for the night. Gold line is the Moon's height${w.length ? ', gray bars are cloud' : ''}.</p>` : ''}`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
 function setTime(u, instant) {
   const [a, b] = span(); S.t = u = Math.min(b, Math.max(a, u));
   const s = $('#scrub'); if (!s) return;
-  s.value = u; s.setAttribute('aria-valuetext', clock(u)); $('.tl-head').style.left = `${(u - a) / (b - a) * 100}%`; $('.clock time').textContent = clock(u);
+  s.value = Math.round(u / 60) * 60; s.setAttribute('aria-valuetext', clock(u)); $('.tl-head').style.left = `${(u - a) / (b - a) * 100}%`; $('.clock time').textContent = clock(u);
+  const hour = $(`.wx-cols [data-t="${Math.round(u / 3600) * 3600}"]`);
+  if (!hour?.classList.contains('on')) {
+    $('.wx-cols .on')?.classList.remove('on'); hour?.classList.add('on');
+    if (hour) { const c = hour.parentNode, r = hour.getBoundingClientRect(), v = c.getBoundingClientRect(); c.scrollLeft += (r.left + r.right - v.left - v.right) / 2; }
+  }
   const near = (l, gap) => l.length ? l.reduce((m, h) => Math.abs(h.t - u) < Math.abs(m.t - u) ? h : m) : null;
   const h = near(S.data.weather.hours), k = near(S.data.weather.sky), sun = S.data.track.sun[Math.round((u - S.data.track.unix[0]) / 1800)];
   const phase = sun < -18 ? 'Fully dark' : sun < -12 ? 'Nearly dark' : 'Twilight', see = k?.seeing ? `, ${k.seeing <= 3 ? 'good' : k.seeing <= 5 ? 'average' : 'poor'} seeing` : '', tr = k?.transparency ? `, ${k.transparency <= 3 ? 'good' : k.transparency <= 5 ? 'average' : 'poor'} transparency` : '';
@@ -175,6 +198,7 @@ function renderTonight() {
    <div class="clock"><button class="play" aria-label="Play the night">${PLAY}</button><time class="num"></time><div class="cond num"></div></div><div class="timeline">${timeline(d)}</div></section>
    <section class="side"><div class="verdict"><h1><i class="state ${d.verdict.status}"></i>${esc(d.verdict.title)}</h1><p>${esc(verdictText(d))}</p>
    <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>Clear</dt><dd>${d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl></div>
+   <section class="wx" aria-label="Weather tonight">${weatherPanel(d)}</section>
    <div class="rest"><div id="hero"></div><div class="filters">${d.gear.filters.length > 1 ? `<div class="fset" id="ff" role="group" aria-label="Filters you have with you">${d.gear.filters.map(f => `<button data-f="${f.id}" aria-pressed="${f.on}"><i aria-hidden="true"></i>${esc(f.name)}</button>`).join('')}</div>` : ''}
    <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
    <button class="btn ${S.mine ? 'on' : ''}" id="mine" aria-pressed="${S.mine}">My list</button><button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
@@ -183,6 +207,7 @@ function renderTonight() {
   renderList();
   $('#scrub').addEventListener('input', ev => { play(false); setTime(+ev.target.value, true); });
   $('.play').onclick = () => play(!playing);
+  $('.wx').onclick = ev => { const x = ev.target.closest('[data-t]'); if (x) { play(false); setTime(+x.dataset.t); } };
   if ($('#ff')) $('#ff').onclick = ev => { const b = ev.target.closest('button'); if (b) toggleFilter(b.dataset.f); };
   $('#kind').onchange = ev => { S.kind = ev.target.value; renderList(); };
   $('#mine').onclick = ev => { S.mine = !S.mine; ev.currentTarget.classList.toggle('on', S.mine); ev.currentTarget.setAttribute('aria-pressed', S.mine); renderList(); };

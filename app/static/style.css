@@ -80,6 +80,12 @@ svg{display:block}
 .filters input:focus,.field input:focus,.field textarea:focus{border-color:var(--faint);outline:none}
 .filters input{flex:1 1 130px}::placeholder{color:var(--faint);opacity:1}
 
+.wx{background:var(--panel);border-radius:20px;padding:18px 20px 16px;margin-bottom:20px;min-width:0}.wx h2{font-size:18px;font-weight:600;letter-spacing:-.02em}
+.wx-sum{display:grid;grid-template-columns:repeat(6,auto);justify-content:space-between;gap:12px 16px;margin:12px 0 16px}.wx-sum dt{color:var(--faint);font-size:12.5px}.wx-sum dd{font-size:16px;font-weight:600;margin:2px 0 0;white-space:nowrap}
+.wx-hours{display:flex;gap:8px;font-size:12.5px;color:var(--dim)}.wx-key,.wx-cols button{display:grid;grid-template-rows:20px 28px 22px 20px;align-items:center;padding:2px 0}.wx-key{color:var(--faint);flex:none}
+.wx-cols{display:flex;flex:1;min-width:0;overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain}.wx-cols::-webkit-scrollbar{display:none}
+.wx-cols button{flex:1 0 34px;text-align:center;border-radius:9px;font-size:12.5px;color:var(--dim)}.wx-cols .dusk{opacity:.55}.wx-cols button.on{opacity:1;background:var(--raised);box-shadow:inset 0 0 0 1.5px var(--star);color:var(--text)}
+.wx-cols b{margin:0 2.5px;height:24px;line-height:24px;border-radius:6px;font-weight:600;color:var(--text);background:rgba(185,198,214,var(--c))}.wx-cols b.ok{background:rgba(44,197,130,.3)}
 .hero{display:block;width:100%;text-align:left;border-radius:20px;overflow:hidden;background:var(--panel);position:relative;transition:transform .5s var(--ease)}
 .hero .pic{aspect-ratio:3/1.65;position:relative;overflow:hidden}
 .hero .pic img,.hero .pic .ph{transition:opacity .6s,transform 1.2s var(--ease)}
@@ -202,6 +208,7 @@ form.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
  .filters{margin:22px 0 10px}
  .lhead{grid-template-columns:minmax(0,1fr) 62px;gap:13px;font-size:12px}.lhead .sc,.lhead em{display:none}
  .row{grid-template-columns:62px minmax(0,1fr) 62px;gap:13px}.row .pic{width:62px;height:62px}.row .spark{width:62px;height:24px}.row .score{display:none}
+ .wx{order:3;margin:0;padding:16px}.wx-sum{grid-template-columns:repeat(3,auto)}.wx-cols button{flex-basis:38px}
  #fcard:not([hidden]){order:1;display:grid;grid-template-columns:52px minmax(0,1fr);gap:13px;align-items:center;text-align:left;padding:10px;margin-top:-12px;border-radius:16px;background:var(--panel)}#fcard .pic{width:52px;height:52px;border-radius:11px;position:relative;overflow:hidden}#fcard h3{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#fcard .live{justify-content:space-between;margin-top:3px}
  .clock time{font-size:26px}.clock .cond{font-size:13px}
  .hero .cap p{font-size:14px}.hero .cap{left:16px;right:16px;bottom:14px}.hero h2{font-size:24px}

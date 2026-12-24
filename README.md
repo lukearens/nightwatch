@@ -48,6 +48,8 @@ For every 10 minutes of the night, the app estimates signal and sky background f
 ## Tonight's sky and list
 Click a target in the sky, the list or the suggested run to focus it everywhere. It gets a gold ring, its path across the sky, and its height and direction, which follow along while the night plays. Click it again for details. Press Escape or click empty sky to let go. On a phone, tapping the list opens details right away, and tapping the sky shows a card below it.
 
+The weather panel covers sunset to sunrise. Click an hour to move the whole page to that time.
+
 ## Camera angle
 Each target shows the camera angle that fits it best in your frame, and the picture at the top is turned to match. Nightwatch says to keep the camera level when that already fits, since turning it by hand means new flats. Angles are for the long side of the sensor, measured from north toward east, and 180° more gives the same framing. Your plate solving app may count angles differently, so compare its picture with this one the first time.
 
