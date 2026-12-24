@@ -178,6 +178,15 @@ function hourly(d) {
   const clear = h => h.cloud <= 35 && (h.precip || 0) < 30, name = u => px * step >= 42 ? hr(u) : hr(u).replace(' ', '').toLowerCase().replace('m', '');
   return `<div class="wx-cols num">${hs.map(h => `<button data-t="${h.t}" class="${h.t >= s - 1800 && h.t <= f + 1800 ? '' : 'dusk'}" style="left:${(h.t - half - a) / (b - a) * 100}%;width:${half * 2 / (b - a) * 100}%" aria-label="${hr(h.t)}, ${WX[wxKind(h)].toLowerCase()}, ${h.cloud}% cloud${h.temp == null ? '' : `, ${F(h.temp)}`}${h.wind == null ? '' : `, wind ${mph(h.wind)}`}"><span>${name(h.t)}</span>${wxSVG(wxKind(h))}<b class="${clear(h) ? 'ok' : ''}" style="--c:${(.08 + h.cloud / 100 * .42).toFixed(2)}">${h.cloud}</b><span>${h.temp == null ? '' : Math.round(h.temp * 9 / 5 + 32) + '°'}</span><span>${h.wind == null ? '' : Math.round(h.wind * .6214)}</span></button>`).join('')}</div>`;
 }
+/* What each cloud model expects, and whether they tell the same story */
+const AGREE = { agree: 'Cloud models agree', mostly: 'Cloud models mostly agree', split: 'Cloud models disagree' };
+function models(d) {
+  const c = d.weather.compare; if (!c) return '';
+  const [a, b] = span(), open = store.get('models') === '1', e = d.events, half = 1800;
+  const cell = ([t, v]) => `<i class="${v <= 35 ? 'ok' : ''} ${t >= e.dark_start - half && t <= e.dark_end + half ? '' : 'dusk'}" style="left:${(t - half - a) / (b - a) * 100}%;width:${half * 2 / (b - a) * 100}%;--c:${(.08 + v / 100 * .42).toFixed(2)}" title="${hr(t)}, ${Math.round(v)}% cloud"></i>`;
+  return `<button class="cm-top" aria-expanded="${open}" aria-controls="cm"><b><i class="cm-dot ${c.level}"></i>${AGREE[c.level]}</b><span class="num">Clear: ${c.models.map(m => `<span>${m.name} ${H(m.clear)}</span>`).join(', ')}</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>
+  <div id="cm" ${open ? '' : 'hidden'}>${c.models.map(m => `<div class="cm-row"><span>${m.name}</span><div role="img" aria-label="${m.name}, ${H(m.clear)} clear while dark">${m.hours.filter(([t]) => t - half >= a - 300 && t + half <= b + 300).map(cell).join('')}</div></div>`).join('')}<p class="tl-cap">Green is clear, brighter gray is more cloud.${d.weather.source !== '7Timer' && c.models.some(m => m.name === 'HRRR') ? ' The verdict uses HRRR.' : ''}</p></div>`;
+}
 function timeline(d) {
   const [a, b] = span(), X = t => (t - a) / (b - a) * 1000, tr = d.track, w = d.weather.hours;
   const col = s => s < -18 ? '#0b1220' : s < -12 ? '#14243d' : s < -6 ? '#24426a' : s < 0 ? '#5a6d92' : '#c99b76';
@@ -187,6 +196,7 @@ function timeline(d) {
   const seq = d.sequence.map(s => { const t = d.targets.find(x => x.id === s.id), l = X(s.start) / 10; return `<button data-id="${s.id}" title="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}" style="left:${l}%;width:calc(${X(s.end) / 10 - l}% - 2px)">${esc(t.name)}</button>`; }).join('');
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
   <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div>${hourly(d)}
+  ${models(d)}
   ${seq ? `<div class="tl-seq">${seq}</div>` : ''}<p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon${seq ? ', named bars a suggested run' : ''}.${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
@@ -238,7 +248,10 @@ function renderTonight() {
   renderList();
   $('#scrub').addEventListener('input', ev => { play(false); setTime(+ev.target.value, true); });
   $('.play').onclick = () => play(!playing);
-  $('.timeline').onclick = ev => { const x = ev.target.closest('[data-t]'); if (x) { play(false); setTime(+x.dataset.t); } };
+  $('.timeline').onclick = ev => {
+    const top = ev.target.closest('.cm-top');
+    if (top) { const on = $('#cm').hidden; $('#cm').hidden = !on; top.setAttribute('aria-expanded', on); store.set('models', on ? '1' : '0'); return; }
+    const x = ev.target.closest('[data-t]'); if (x) { play(false); setTime(+x.dataset.t); } };
   if ($('#ff')) $('#ff').onclick = ev => { const b = ev.target.closest('button'); if (b) toggleFilter(b.dataset.f); };
   $('#kind').onchange = ev => { S.kind = ev.target.value; renderList(); };
   $('#mine').onclick = ev => { S.mine = !S.mine; ev.currentTarget.classList.toggle('on', S.mine); ev.currentTarget.setAttribute('aria-pressed', S.mine); renderList(); };

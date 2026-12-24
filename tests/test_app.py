@@ -83,6 +83,37 @@ def test_weather_parsing():
     r = weather.parse_7timer(SEVEN)[0]
     assert r["seeing"] == 4 and r["transparency"] is None and r["t"] == datetime(2026, 12, 23, 15, tzinfo=timezone.utc).timestamp()
 
+def test_model_agreement():
+    import time
+    ev = e.events(e.site_night(HOME, date(2027, 1, 7))); ts = list(range(int(ev["sunset"]) // 3600 * 3600, int(ev["sunrise"]) + 7200, 3600)); n = len(ts)
+    def run(**c):
+        js = {"hourly": {"time": ts, **{f"cloud_cover_{k}": v for k, v in c.items()}}}
+        return weather.agreement({"models": {**weather.parse_models(js), "fetched": time.time()}}, ev)
+    clear, gray = [0] * n, [100] * n
+    r = run(gfs_hrrr=clear, gem_regional=clear, ecmwf_ifs=clear, gfs_global=[None] * n)
+    assert r["level"] == "agree" and [m["name"] for m in r["models"]] == ["HRRR", "RDPS", "ECMWF"]
+    assert r["models"][0]["clear"] == pytest.approx(ev["dark_hours"], abs=.1)
+    assert run(gfs_hrrr=clear, gem_regional=clear, ecmwf_ifs=clear, gfs_global=gray)["level"] == "mostly"
+    assert run(gfs_hrrr=clear, gem_regional=gray)["level"] == "split"
+    assert run(gfs_hrrr=clear[:5] + [None] * (n - 5), gfs_global=clear) is None      # one stops partway, so nothing to compare
+    assert weather.agreement({"hours": []}, ev) is None
+
+def test_models_reach_the_page_and_may_fail(tmp_path):
+    import asyncio, time
+    ts = [int(time.time()) // 3600 * 3600 + 3600 * i for i in range(48)]; down = []
+    def handler(req):
+        if "models" not in req.url.params: return httpx.Response(200, json={"hourly": {"time": ts, **{k: [10] * 48 for k in weather.FIELDS}}}) if "open-meteo" in req.url.host else httpx.Response(500)
+        if down: return httpx.Response(400, json={"error": True})
+        return httpx.Response(200, json={"hourly": {"time": ts, **{f"cloud_cover_{m}": [20] * 48 for m in req.url.params["models"].split(",")}}})
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+            first = await weather.get(HOME, tmp_path, c); down.append(1)
+            return first, await weather.get(HOME, tmp_path, c, force=True)
+    first, second = asyncio.run(run())
+    ev = {"dark_start": ts[2], "dark_end": ts[12], "sunset": ts[1], "sunrise": ts[13]}
+    assert [m["name"] for m in weather.agreement(first, ev)["models"]] == ["HRRR", "RDPS", "ECMWF", "GFS"]
+    assert second["hours"] and second["models"] == first["models"]      # a failed comparison keeps the last one
+
 def test_backup_forecast():
     step = lambda p, c: {"timepoint": p, "cloudcover": c, "temp2m": -5, "rh2m": 12, "wind10m": {"speed": 2}}
     r = weather.backup_hours({"init": "2026122312", "dataseries": [step(3, 1), step(6, 9), step(9, 9), {"timepoint": 12, "cloudcover": -9999}]})

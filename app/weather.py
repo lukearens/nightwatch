@@ -9,6 +9,9 @@ log = logging.getLogger("nightwatch.weather")
 FIELDS = {"cloud_cover": "cloud", "cloud_cover_low": "low", "cloud_cover_mid": "mid", "cloud_cover_high": "high",
           "temperature_2m": "temp", "dew_point_2m": "dew", "wind_speed_10m": "wind", "wind_gusts_10m": "gust",
           "precipitation_probability": "precip", "relative_humidity_2m": "rh", "weather_code": "code"}
+# Cloud from each model on its own, to show how far they agree. The main forecast above is Open-Meteo's own pick.
+MODELS = {"gfs_hrrr": "HRRR", "gem_regional": "RDPS", "ecmwf_ifs": "ECMWF", "gfs_global": "GFS"}
+CLEAR = 35      # percent cloud that still counts as clear
 TTL = 3600
 _locks: dict[str, asyncio.Lock] = {}
 
@@ -19,6 +22,29 @@ def parse_open_meteo(js):
         row = {"t": t} | {short: (h.get(k) or [None] * len(h["time"]))[i] for k, short in FIELDS.items()}
         if row["cloud"] is not None: rows.append(row)
     return rows
+
+def parse_models(js):
+    h = js["hourly"]
+    found = {m: h[f"cloud_cover_{m}"] for m in MODELS if any(v is not None for v in h.get(f"cloud_cover_{m}") or [])}
+    return {"t": h["time"], "cloud": found}
+
+def agreement(wx, ev):
+    """Cloud by model through one night, clear hours for each, and how well they match hour by hour."""
+    a, b, m = ev.get("dark_start"), ev.get("dark_end"), (wx or {}).get("models") or {}
+    if not a or not b or not m.get("cloud") or time.time() - m.get("fetched", 0) > 12 * 3600: return None
+    dark = [i for i, t in enumerate(m["t"]) if a - 1800 <= t <= b + 1800]
+    if len(dark) < 2: return None
+    rows, votes = [], [[] for _ in dark]
+    for k, name in MODELS.items():
+        c = m["cloud"].get(k)
+        # A model that stops partway through the night would look cloudier or clearer than it is
+        if not c or any(c[i] is None for i in dark): continue
+        for v, i in zip(votes, dark): v.append(c[i] <= CLEAR)
+        rows.append({"name": name, "clear": round(sum(c[i] <= CLEAR for i in dark) / len(dark) * (b - a) / 3600, 1),
+                     "hours": [[t, x] for t, x in zip(m["t"], c) if ev["sunset"] - 3600 <= t <= ev["sunrise"] + 3600 and x is not None]})
+    if len(rows) < 2: return None
+    same = sum(max(sum(v), len(v) - sum(v)) / len(v) for v in votes) / len(votes)
+    return {"level": "agree" if same >= .85 else "mostly" if same >= .7 else "split", "models": rows}
 
 def parse_7timer(js):
     t0 = datetime.strptime(js["init"], "%Y%m%d%H").replace(tzinfo=timezone.utc).timestamp()
@@ -57,7 +83,7 @@ async def get(site, data_dir: Path, client: httpx.AsyncClient, force=False):
         try: old = json.loads(path.read_text())
         except (OSError, ValueError): pass
         now = time.time()
-        if old and not force and now - max(old["fetched"], old.get("tried", 0)) < (TTL if now - old["fetched"] < TTL else 300):
+        if old and not force and "models" in old and now - max(old["fetched"], old.get("tried", 0)) < (TTL if now - old["fetched"] < TTL else 300):
             return old
         async def meteo():
             r = await client.get("https://api.open-meteo.com/v1/forecast", params={
@@ -68,14 +94,20 @@ async def get(site, data_dir: Path, client: httpx.AsyncClient, force=False):
             r = await client.get("https://www.7timer.info/bin/astro.php", params={
                 "lon": round(site["lon"], 3), "lat": round(site["lat"], 3), "ac": 0, "unit": "metric", "output": "json"})
             r.raise_for_status(); js = r.json(); return parse_7timer(js), backup_hours(js)
-        hours, sky = await asyncio.gather(meteo(), seeing(), return_exceptions=True)
-        for name, v in (("Open-Meteo", hours), ("7Timer", sky)):
+        async def models():
+            r = await client.get("https://api.open-meteo.com/v1/forecast", params={
+                "latitude": site["lat"], "longitude": site["lon"], "hourly": "cloud_cover", "models": ",".join(MODELS),
+                "timeformat": "unixtime", "timezone": "GMT", "forecast_days": 4, "past_days": 1})
+            r.raise_for_status(); return parse_models(r.json())
+        hours, sky, each = await asyncio.gather(meteo(), seeing(), models(), return_exceptions=True)
+        for name, v in (("Open-Meteo", hours), ("7Timer", sky), ("Model comparison", each)):
             if isinstance(v, BaseException): log.warning("%s failed: %s", name, repr(v)[:200])
         out = old or {"fetched": 0, "hours": [], "sky": []}
         if not isinstance(hours, BaseException): out = {**out, "fetched": now, "hours": hours, "source": "Open-Meteo"}
         if not isinstance(sky, BaseException): out = {**out, "sky": sky[0]}
         if isinstance(hours, BaseException) and not isinstance(sky, BaseException) and now - out["fetched"] > 12 * 3600 and sky[1]:
             out = {**out, "hours": sky[1], "source": "7Timer"}
+        out = {**out, "models": out.get("models") or {} if isinstance(each, BaseException) else {**each, "fetched": now}}
         out["tried"] = now
         path.write_text(json.dumps(out))
         return out
@@ -90,7 +122,7 @@ def verdict(wx, ev, gust_limit):
         return {"status": "unknown", "title": "No forecast available", "notes": ["Rankings assume clear sky"]}
     n = len(hrs)
     span = (b - a) / 3600
-    bad = lambda h: h["cloud"] > 35 or (h["precip"] or 0) >= 30
+    bad = lambda h: h["cloud"] > CLEAR or (h["precip"] or 0) >= 30
     gusty = lambda h: (h["gust"] or 0) > gust_limit
     good = [not bad(h) and not gusty(h) for h in hrs]
     best = run = start = 0; block = None
