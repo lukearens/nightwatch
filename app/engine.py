@@ -16,6 +16,7 @@ import astropy.units as u
 from astropy.coordinates import AltAz, EarthLocation, get_body
 from astropy.time import Time
 from astropy.utils import iers
+from . import kit
 
 iers.conf.auto_download = False
 iers.conf.auto_max_age = None
@@ -41,15 +42,21 @@ DEFAULTS = {
          "tz": "America/Chicago", "sqm": 21.2, "bortle": 4, "min_alt": 25, "glow_az": 50, "glow": 3, "horizon": [],
          "drive_min": None, "notes": "Power available", "archived": False},
     ],
-    "gear": {"name": "Apertura 75Q + ASI2600MC Air", "aperture": 75, "focal": 405, "pixel": 3.76,
-             "px_w": 6248, "px_h": 4176, "read_noise": 1.5, "sub_broadband": 120, "sub_dual": 300,
-             "dual_name": "L-Ultimate", "dual_bw": 3.0, "gust_limit": 35},
+    "kit": kit.DEFAULT_KIT, "rigs": [kit.DEFAULT_RIG], "active_rig": "main",
 }
+DEFAULTS["gear"] = kit.resolve(kit.DEFAULT_KIT, kit.DEFAULT_RIG)     # the rig in use, always derived from active_rig
 
 def optics(g):
-    scale = 206.265 * g["pixel"] / g["focal"]
-    return {"scale": scale, "fov_w": g["px_w"] * scale / 60, "fov_h": g["px_h"] * scale / 60,
-            "f_ratio": g["focal"] / g["aperture"]}
+    focal = g["focal"] * g.get("reducer", 1)
+    angle = lambda px: 120 * math.degrees(math.atan(px * g["pixel"] / 2000 / focal))      # arcmin, right for wide lenses too
+    return {"scale": 206.265 * g["pixel"] / focal, "fov_w": angle(g["px_w"]), "fov_h": angle(g["px_h"]),
+            "f_ratio": focal / g["aperture"], "focal": focal}
+
+def filter_pass(f_ratio, bw, wave=656.3):
+    """Share of a line that still gets through. Steep rays in a fast beam shift the band toward blue."""
+    if not bw: return 1.0
+    edge = wave * (1 - math.sqrt(1 - (math.sin(math.atan(0.5 / f_ratio)) / 2) ** 2))     # nm at the rim of the beam, index 2
+    return min(1.0, bw / 2 / edge)
 
 def live_sites(settings):
     return [s for s in settings["sites"] if not s.get("archived")]
@@ -143,28 +150,45 @@ def _photons(nl):
     mag = (20.7233 - np.log(np.maximum(nl, 1e-3) / 34.08)) / 0.92104
     return 1000 * 10 ** (-0.4 * mag)
 
-def rates(gear, parts, alt):
-    """Fraction of the SNR goal gained per hour: broadband, Ha and OIII arrays (N, T)."""
+def rates(gear, filt, parts, alt):
+    """Fraction of the SNR goal gained per hour through one filter: broadband, Ha and OIII arrays (N, T)."""
     natural, lp, moon = parts
     x = _airmass(alt)
     o = optics(gear)
     collect = math.pi / 4 * (gear["aperture"] / 10) ** 2 * o["scale"] ** 2 * 0.9
-    rn2 = gear["read_noise"] ** 2
+    collect *= 1 - (gear.get("obstruction", 0) / 100) ** 2
+    collect *= gear.get("qe", 80) / 80          # the QE figures below are for an 80% sensor
+    mono, bw = gear.get("mono", False), filt["bw"]
+    line_a = bw * 10 if bw else 2800 if mono else 850
+    width = line_a if bw else 1700 if mono else 850      # A per pixel: an LRGB average, one Bayer color, or the filter's band
+    glass = 0.88 if bw else 1.0
+    rn2 = gear["read_noise"] ** 2 / filt["sub"]
     goal = SNR_GOAL ** 2
     sb = np.array([t["sb"] if t["sb"] else 99 for t in TARGETS])[:, None]
     ha = np.array([t["ha"] for t in TARGETS])[:, None]
     o3 = np.array([t["o3"] for t in TARGETS])[:, None]
 
-    sig = 1000 * 10 ** (-0.4 * (sb + 0.2 * (x - 1))) * collect * 850 * 0.7
-    sky = _photons(natural + lp + moon) * collect * 850 * 0.7
-    broad = sig ** 2 * BIN / (sig + sky + rn2 / gear["sub_broadband"]) * 3600 / goal
+    # City light is weaker between lamp lines, and moonlight is bluer than sunlight. That only helps behind a filter.
+    dim = (0.5, 0.35, 0.6, 0.45, 1.1) if bw else (1, 1, 1, 1, 1)
+    sig = 1000 * 10 ** (-0.4 * (sb + 0.2 * (x - 1))) * collect * width * 0.7 * glass
+    sky = _photons(natural * dim[0] + lp * (dim[1] + dim[3]) / 2 + moon * (dim[2] + dim[4]) / 2) * collect * width * 0.7 * glass
+    broad = sig ** 2 * BIN / (sig + sky + rn2) * 3600 / goal
 
-    def line(strength, qe, frac, k, lp_f, moon_f):
-        s = strength * RAYLEIGH * collect * 0.88 * qe * 10 ** (-0.4 * k * (x - 1))
-        # City light is weaker between lamp lines; moonlight is bluer than sunlight
-        b = _photons(natural * 0.5 + lp * lp_f + moon * moon_f) * collect * 0.88 * qe * gear["dual_bw"] * 10
-        return s ** 2 * BIN * frac / (s + b + rn2 / gear["sub_dual"]) * 3600 / goal
-    return broad, line(ha, 0.6, 0.25, 0.10, 0.35, 0.6), line(o3, 0.6, 0.75, 0.18, 0.45, 1.1)
+    def line(strength, qe, frac, k, lp_f, moon_f, wave, passed=1.0):
+        s = strength * RAYLEIGH * collect * glass * qe * passed * filter_pass(o["f_ratio"], bw, wave) * 10 ** (-0.4 * k * (x - 1))
+        b = _photons(natural * dim[0] + lp * lp_f + moon * moon_f) * collect * glass * qe * line_a * (passed if bw else 1)
+        return s ** 2 * BIN * frac / (s + b + rn2) * 3600 / goal
+    # Color sensors see Ha in one pixel of four and OIII in three. Mono sees each in all, but splits its time.
+    fh, fo = ((0.5, 0.5) if bw else (1, 1)) if mono else (0.25, 0.75)
+    return (broad, line(ha, 0.6, fh, 0.10, dim[1], dim[2], 656.3, gear.get("ha_pass", 100) / 100),
+            line(o3, 0.6, fo, 0.18, dim[3], dim[4], 500.7))
+
+DUAL = np.array([bool(t["ha"] or t["o3"]) for t in TARGETS])[:, None]
+
+def target_rates(gear, filt, parts, alt):
+    """The rate that matters for each target, with the Ha and OIII rates behind it."""
+    broad, rha, ro3 = rates(gear, filt, parts, alt)
+    return np.where(DUAL, combine_dual(rha, ro3), broad), rha, ro3
 
 def combine_dual(rha, ro3):
     """The limiting line sets the pace when both lines matter to the picture."""
@@ -183,30 +207,46 @@ def is_dual(t):
 def framing(t, gear):
     o = optics(gear)
     W, H, w, h = o["fov_w"], o["fov_h"], t["w"], t["h"]
-    a, b = max(w / W, h / H), max(h / W, w / H)
-    fill, turned = (a, False) if a <= b else (b, True)
-    score = float(np.interp(math.log10(max(fill, 0.003)),
-                            np.log10([0.003, 0.02, 0.05, 0.12, 0.25, 0.4, 1.0, 1.4, 2.2, 4]),
-                            [0.05, 0.12, 0.3, 0.55, 0.85, 1, 1, 0.8, 0.55, 0.3]))
-    long, short = (h, w) if turned else (w, h)
+    def cover(angle):
+        """How much of the frame the target's oval spans, with the long side of the sensor at this position angle."""
+        d = math.radians(angle - t["pa"]); c, s = math.cos(d), math.sin(d)
+        return math.hypot(w * c, h * s), math.hypot(w * s, h * c)
+    tight = lambda angle: max(cover(angle)[0] / W, cover(angle)[1] / H)
     pan = lambda s, f: 1 if s <= f * 1.05 else math.ceil((s - f * 0.15) / (f * 0.85))
-    px, py = pan(long, W), pan(short, H)
-    return {"fill": round(fill, 3), "score": score, "panels": [px, py], "mosaic": px * py > 1}
+    panels = lambda angle: (pan(cover(angle)[0], W), pan(cover(angle)[1], H))
+    along, turns = round(t["pa"] / 5) * 5 % 180, range(0, 180, 5)
+    best = min(turns, key=tight)
+    # An odd angle is a chore to set by hand, so try level, then upright, then square with the target
+    if tight(best) <= 1.05:
+        limits = ((90, 0.8), (0, 0.8), (along, min(0.95, tight(90))))
+        angle = next((a for a, most in limits if tight(a) <= max(most, tight(best) * 1.08)), best)
+    else:       # too big for one frame, so save panels
+        best = min(turns, key=lambda a: (math.prod(panels(a)), tight(a)))
+        angle = next((a for a in (90, 0, along) if math.prod(panels(a)) == math.prod(panels(best))), best)
+        if math.prod(panels(angle)) > 6: angle = 90     # a job for a shorter lens, whatever the angle
+    fill, (px, py) = tight(angle), panels(angle)
+    tall = angle < 45 or angle > 135
+    up = (angle - 180 if angle > 135 else angle) if tall else angle - 90      # position angle of the top of the picture
+    score = float(np.interp(math.log10(max(fill, 0.003)),
+                            np.log10([0.003, 0.02, 0.05, 0.12, 0.25, 0.4, 1.0, 1.4, 2.2, 4, 7]),
+                            [0.05, 0.12, 0.3, 0.55, 0.85, 1, 1, 0.8, 0.55, 0.3, 0]))
+    return {"fill": round(fill, 3), "score": score, "panels": [px, py], "mosaic": px * py > 1,
+            "angle": angle, "tall": tall, "up": up, "level_fill": round(tight(90), 3)}
 
-def _reference_hours(gear, site):
-    return _reference(json.dumps(gear, sort_keys=True), site["lat"], site["sqm"])
+PHYSICS = ("aperture", "focal", "reducer", "obstruction", *kit.SPEC)
 
-@lru_cache(maxsize=128)
-def _reference(gear_json, lat, sqm):
-    """Hours to goal at 60 degrees altitude with no Moon, for comparing sites."""
-    gear, site = json.loads(gear_json), {"lat": lat, "sqm": sqm}
+def _reference_hours(gear, filt, site):
+    return _reference(tuple(gear.get(k) for k in PHYSICS), filt["bw"], filt["sub"], site["lat"], site["sqm"])
+
+@lru_cache(maxsize=512)
+def _reference(physics, bw, sub, lat, sqm):
+    """Hours to goal at 60 degrees altitude with no Moon, for comparing sites and filters."""
+    gear, site = dict(zip(PHYSICS, physics)), {"lat": lat, "sqm": sqm, "glow": 0}
     n = len(TARGETS)
-    peak = np.minimum(90 - np.abs(site["lat"] - DEC), 60)
-    alt = np.maximum(peak, 10)[:, None]
+    alt = np.maximum(np.minimum(90 - np.abs(lat - DEC), 60), 10)[:, None]
     ng = {"alt": alt, "az": np.full((n, 1), 180.0)}
-    broad, rha, ro3 = rates(gear, sky_parts({**site, "glow": 0}, ng, moon=False), alt)
-    d = combine_dual(rha, ro3)[:, 0]
-    return [float(max(floor_hours(t), 1 / max(d[i] if is_dual(t) else broad[i, 0], 1e-6))) for i, t in enumerate(TARGETS)]
+    r = target_rates(gear, {"bw": bw, "sub": sub}, sky_parts(site, ng, moon=False), alt)[0][:, 0]
+    return np.array([max(floor_hours(t), 1 / max(r[i], 1e-6)) for i, t in enumerate(TARGETS)])
 
 def floor_hours(t):
     return 1.0 if t["kind"] in ("globular", "open cluster") else 2.0
@@ -236,26 +276,34 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
     gear = settings["gear"]
     ng = site_night(site, day)
     alt, az, dt = ng["alt"], ng["az"], ng["step_h"]
-    broad, rha, ro3 = rates(gear, sky_parts(site, ng), alt)
-    dual = combine_dual(rha, ro3)
-    # Same night without the Moon, to see how much moonlight costs each target
-    b0, h0, o0 = rates(gear, sky_parts(site, ng, moon=False), alt)
-    dual0 = combine_dual(h0, o0)
+    # Every filter on the rig, each with the same night without the Moon to see what moonlight costs
+    lit, unlit = sky_parts(site, ng), sky_parts(site, ng, moon=False)
+    passes = [(f, *target_rates(gear, f, lit, alt), target_rates(gear, f, unlit, alt)[0]) for f in gear["filters"]]
     visible = alt >= horizon_alt(site, az)
     sep = separation(ng)
     clear = weather_weight(ng, wx)
     # Let the forecast steer the ranking unless the whole night is a washout
     steer = clear is not None and float((clear * (ng["sun"] < -14)).sum() * dt) >= 1.5
     later = altaz(*_precess(RA, DEC, ng["jyear"]), ng["lst"] + 29.6, site["lat"])[0] >= site["min_alt"]
-    refs = {s["id"]: _reference_hours(gear, s) for s in live_sites(settings) + ([site] if site.get("archived") else [])}
+    everywhere = live_sites(settings) + ([site] if site.get("archived") else [])
+    by_filter = {f["id"]: {s["id"]: _reference_hours(gear, f, s) for s in everywhere} for f in gear["filters"]}
+    on = [f["id"] for f in gear["filters"] if f["on"]]
+    refs = {s["id"]: np.min([by_filter[f][s["id"]] for f in on], axis=0) for s in everywhere}
+    order = {f: n for n, f in enumerate(on)}
     results = []
     for i, t in enumerate(TARGETS):
         d = is_dual(t)
-        dark = dark_mask(ng, d)
-        use = visible[i] & dark
+        # Pick the filter that gets furthest tonight. Ties go to the one that is quicker in good conditions.
+        options = []
+        for f, total, r_ha, r_o3, clean in passes:
+            f_dark = dark_mask(ng, d and bool(f["bw"]))
+            f_use = visible[i] & f_dark
+            got = float((np.minimum(total[i], 1 / floor_hours(t)) * f_use).sum() * dt)
+            options.append((got, -float(by_filter[f["id"]][site["id"]][i]), f, total, r_ha, r_o3, clean, f_dark, f_use))
+        _, _, filt, total, rha, ro3, clean, dark, use = max((o for o in options if o[2]["on"]), key=lambda o: (round(o[0], 4), o[1], -order[o[2]["id"]]))
         hours = float(use.sum() * dt)
-        rate = dual[i] if d else broad[i]
-        ideal = float(((dual0 if d else b0)[i] * use).sum())
+        rate = total[i]
+        ideal = float((clean[i] * use).sum())
         moon_eff = float((rate * use).sum()) / ideal if ideal > 0 else 1.0
         speed = float(rate[use].mean()) if use.any() else 0.0   # before the floor, for comparing sites
         rate = np.minimum(rate, 1 / floor_hours(t))
@@ -266,7 +314,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
         now_h = float(((alt[i] >= site["min_alt"]) & dark).sum() * dt)
         season = "closing" if next_h < now_h * 0.65 else "rising" if next_h > now_h * 1.5 + 0.5 else "steady"
         done_h, flag = logged.get(t["id"], 0), flags.get(t["id"])
-        site_eff = min(v[i] for v in refs.values()) / refs[site["id"]][i]
+        site_eff = float(min(v[i] for v in refs.values()) / refs[site["id"]][i])
         s_hours = float((use * clear).sum() * dt) if steer else hours
         s_frac = float((rate * use * clear).sum() * dt) if steer else frac
         score = 92 * fr["score"] ** 0.6 * min(1, s_frac) ** 0.35 * (1 if t["show"] else 0.86) * (0.85 if "cluster" in t["kind"] else 1)
@@ -284,7 +332,8 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
             **t, "score": round(float(min(score, 100)), 1), "hours": round(hours, 1),
             "clear_hours": round(float((use * clear).sum() * dt), 1) if clear is not None else None,
             "need": round(need, 1) if need else None, "progress": round(frac, 3),
-            "filter": gear["dual_name"] if d else "No filter", "dual": d,
+            "filter": filt["name"], "filter_id": filt["id"], "dual": d,
+            "filters": [{"id": o[2]["id"], "need": round(float(o[8].sum() * dt) / o[0], 1) if o[0] > 1e-4 else None, "ref": round(-o[1], 1)} for o in options],
             "need_ha": _need(rha[i], use), "need_o3": _need(ro3[i], use) if t["o3"] >= 0.12 * t["ha"] else None,
             "moon_eff": round(moon_eff, 2), "speed": round(speed, 5),
             "start": float(ng["unix"][best[0]]) if best else None,
@@ -294,7 +343,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
             "moon_sep": round(float(sep[i][use].mean())) if use.any() else None,
             "moon_share": round(float(moon_up.sum() / max(use.sum(), 1)), 2),
             "frame": fr, "season": season, "logged": round(done_h, 1), "flag": flag,
-            "ref_hours": {k: round(v[i], 1) for k, v in refs.items()},
+            "ref_hours": {k: round(float(v[i]), 1) for k, v in refs.items()},
             "curve": [round(float(a)) for a in alt[i][::3]],
         })
         results[-1]["why"] = reasons(results[-1], site, settings, float(ng["illum"].mean()))
@@ -308,7 +357,8 @@ def _need(rate, use):
 def reasons(r, site, settings, illum):
     out = []
     f = r["frame"]
-    if f["mosaic"]: out.append(f"needs a {f['panels'][0]}x{f['panels'][1]} mosaic")
+    if f["score"] == 0: out.append("far bigger than this frame")
+    elif f["mosaic"]: out.append(f"needs a {f['panels'][0]}x{f['panels'][1]} mosaic")
     elif f["fill"] < 0.08: out.append("tiny in this frame")
     elif f["fill"] >= 0.4: out.append("fills the frame well")
     if r["logged"]: out.append(f"{r['logged']:g} h already logged")
@@ -389,3 +439,13 @@ def speed_gain(results, base):
     pairs = [(r["dual"], r["speed"] / ref[r["id"]]) for r in results if r["hours"] >= 1 and ref.get(r["id"])]
     med = lambda v: round(float(np.median(v[:12])), 2) if v else None
     return {"all": med([g for _, g in pairs]), "dual": med([g for d, g in pairs if d]), "broad": med([g for d, g in pairs if not d])}
+
+def seasons(site, year):
+    """Usable dark hours per night for every target in each month, ignoring the Moon."""
+    dual = np.array([is_dual(t) for t in TARGETS])[:, None]
+    cols = []
+    for ng in _year(site["lat"], site["lon"], site["elev"], site["tz"], year):
+        dark = np.where(dual, dark_mask(ng, True)[None, :], dark_mask(ng, False)[None, :])
+        cols.append(((ng["alt"] >= horizon_alt(site, ng["az"])) & dark).sum(axis=1) * ng["step_h"])
+    grid = np.stack(cols, axis=1)
+    return {t["id"]: [round(float(v), 1) for v in grid[i]] for i, t in enumerate(TARGETS)}

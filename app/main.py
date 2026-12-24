@@ -1,5 +1,5 @@
 from __future__ import annotations
-import asyncio, copy, json, logging, math, os, sqlite3, time
+import asyncio, base64, binascii, copy, json, logging, math, os, sqlite3, time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -11,12 +11,13 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from . import engine, weather
+from . import engine, kit, library, weather
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("nightwatch")
 DATA = Path(os.environ.get("DATA_DIR", "data"))
+IMAGES = Path(os.environ.get("IMAGES_DIR", "/images"))
 STATIC = Path(__file__).parent / "static"
 IMG_GATE = asyncio.Semaphore(3)
 
@@ -28,6 +29,7 @@ def db():
 def init_db():
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "images").mkdir(exist_ok=True)
+    (DATA / "photos").mkdir(exist_ok=True)
     old, new = DATA / "nightlist.db", DATA / "nightwatch.db"   # name used by the first release
     if old.exists() and not new.exists(): old.rename(new)
     c = db()
@@ -37,7 +39,17 @@ def init_db():
         CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, target TEXT NOT NULL, day TEXT NOT NULL,
             filter TEXT NOT NULL, hours REAL NOT NULL, site TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS flags(target TEXT PRIMARY KEY, flag TEXT NOT NULL);""")
+        c.executescript(library.SCHEMA)
+        if "gear" not in [r["name"] for r in c.execute("PRAGMA table_info(log)")]:
+            c.execute("ALTER TABLE log ADD COLUMN gear TEXT NOT NULL DEFAULT ''")
+        for old_id, new_id in MERGED.items():
+            c.execute("UPDATE log SET target=? WHERE target=?", (new_id, old_id))
+            c.execute("UPDATE OR IGNORE flags SET target=? WHERE target=?", (new_id, old_id))
+            c.execute("DELETE FROM flags WHERE target=?", (old_id,))
     c.close()
+
+# Catalog entries that turned out to be the same object under two names
+MERGED = {"sh2-184": "ngc281", "sh2-240": "spaghetti-nebula-simeis-147"}
 
 def query(sql, *a):
     c = db()
@@ -45,18 +57,29 @@ def query(sql, *a):
         with c: return [dict(r) for r in c.execute(sql, a).fetchall()]
     finally: c.close()
 
+LEGACY_GEAR = {"id": "main", "name": "Apertura 75Q + ASI2600MC Air", "scope": "Apertura 75Q", "camera": "ZWO ASI2600MC Air", "aperture": 75,
+               "focal": 405, "reducer": 1, "obstruction": 0, "pixel": 3.76, "px_w": 6248, "px_h": 4176, "read_noise": 1.5, "qe": 80, "ha_pass": 100,
+               "mono": False, "sub_broadband": 120, "sub_dual": 300, "dual_name": "L-Ultimate", "dual_bw": 3.0, "gust_limit": 35, "notes": ""}
+
 def load_settings():
     rows = query("SELECT body FROM settings WHERE id=1")
     s = copy.deepcopy(engine.DEFAULTS)
     if rows:
         saved = json.loads(rows[0]["body"])
-        s = {**s, **saved, "gear": {**s["gear"], **saved.get("gear", {})}}
+        if "kit" not in saved:      # saved before the equipment library existed
+            gears = saved.pop("gears", None) or [{**LEGACY_GEAR, **saved.get("gear", {})}]
+            saved["kit"], saved["rigs"] = kit.from_gears([{**LEGACY_GEAR, **g} for g in gears])
+            saved["active_rig"] = saved.pop("active_gear", "main")
+        s = {**s, **saved}
+    rig = next((r for r in s["rigs"] if r["id"] == s["active_rig"]), s["rigs"][0])
+    s["active_rig"], s["gear"] = rig["id"], kit.resolve(s["kit"], rig)
     return s
 
 async def refresher():
     while True:
         try:
             s = load_settings()
+            app.state.scan = asyncio.create_task(scan_images())
             for site in engine.live_sites(s):
                 await weather.get(site, DATA, app.state.http)
         except Exception: log.exception("background refresh failed")
@@ -107,24 +130,70 @@ class Site(BaseModel):
         except Exception: raise ValueError("Unknown time zone")
         return v
 
-class Gear(BaseModel):
-    name: str = Field(max_length=80)
-    aperture: float = Field(gt=5, le=2000)
-    focal: float = Field(gt=5, le=20000)
+class Item(BaseModel):
+    id: str = Field(pattern=r"^[a-z0-9-]{1,40}$")
+    name: str = Field(min_length=1, max_length=60)
+
+class Optic(Item):
+    kind: Literal["scope", "lens"] = "scope"
+    focal: float = Field(gt=3, le=20000)                        # the short end of a zoom
+    focal_max: Optional[float] = Field(None, gt=3, le=20000)
+    aperture: Optional[float] = Field(None, gt=1, le=2000)      # scopes, in mm
+    fstop: Optional[float] = Field(None, ge=0.7, le=32)         # lenses, wide open
+    fstop_max: Optional[float] = Field(None, ge=0.7, le=32)     # wide open at the long end
+    obstruction: Optional[float] = Field(0, ge=0, le=70)
+    mount: str = Field("", max_length=10)
+
+class Reducer(Item):
+    factor: float = Field(ge=0.2, le=5)
+
+class Camera(Item):
     pixel: float = Field(gt=0.5, le=30)
     px_w: int = Field(ge=100, le=30000)
     px_h: int = Field(ge=100, le=30000)
     read_noise: float = Field(ge=0, le=50)
-    sub_broadband: float = Field(ge=1, le=3600)
-    sub_dual: float = Field(ge=1, le=3600)
-    dual_name: str = Field(max_length=40)
-    dual_bw: float = Field(ge=1, le=50)
+    qe: float = Field(80, ge=5, le=100)
+    ha_pass: float = Field(100, ge=1, le=100)
+    mono: bool = False
+    mount: str = Field("", max_length=10)
+
+class Filter(Item):
+    bw: float = Field(ge=1, le=100)
+
+class Kit(BaseModel):
+    optics: list[Optic] = Field(min_length=1, max_length=100)
+    reducers: list[Reducer] = Field(max_length=50)
+    cameras: list[Camera] = Field(min_length=1, max_length=100)
+    filters: list[Filter] = Field(max_length=50)
+    extras: list[Item] = Field(max_length=100)
+
+class RigFilter(BaseModel):
+    id: str
+    sub: float = Field(ge=1, le=3600)
+    on: bool = True
+
+class Rig(BaseModel):
+    id: str = Field(pattern=r"^[a-z0-9-]{1,40}$")
+    name: str = Field(min_length=1, max_length=80)
+    optic: str
+    camera: str
+    reducer: Optional[str] = None
+    extras: list[str] = Field(default_factory=list, max_length=30)
+    focal: Optional[float] = Field(None, gt=3, le=20000)
+    fstop: Optional[float] = Field(None, ge=0.7, le=32)
+    filters: list[RigFilter] = Field(min_length=1, max_length=8)
     gust_limit: float = Field(35, ge=5, le=150)
+    notes: str = Field("", max_length=1000)
 
 class Settings(BaseModel):
     active_site: str
     sites: list[Site] = Field(min_length=1, max_length=30)
-    gear: Gear
+    kit: Kit
+    rigs: list[Rig] = Field(min_length=1, max_length=30)
+    active_rig: str
+
+class FiltersOn(BaseModel):
+    on: list[str]
 
 class Entry(BaseModel):
     target: str
@@ -144,8 +213,23 @@ def pick_site(s, site_id):
     if not found and site_id: raise HTTPException(404, "Unknown site")
     return found or live[0]
 
+def library_totals():
+    s = load_settings()
+    return library.summary(query("SELECT object, taken, exp, filter, ra, dec FROM frames"), query("SELECT * FROM stacks"),
+                           {r["object"]: r["target"] for r in query("SELECT * FROM aliases")},
+                           {r["target"]: r["hours"] for r in query("SELECT * FROM applied")}, pick_site(s, None)["tz"])
+
+async def scan_images():
+    names = [f["name"] for f in load_settings()["kit"]["filters"]]
+    await asyncio.to_thread(library.scan, IMAGES, db, names)
+
 def history():
-    logged = {r["target"]: r["h"] for r in query("SELECT target, SUM(hours) h FROM log GROUP BY target")}
+    """Hours captured per target. Scanned subs replace hand entries for the same target and night."""
+    lib, _ = library_totals()
+    logged = {k: v["captured"] for k, v in lib.items() if v["captured"]}
+    nights = {(k, n["day"]) for k, v in lib.items() for n in v["nights"]}
+    for r in query("SELECT target, day, SUM(hours) h FROM log GROUP BY target, day"):
+        if (r["target"], r["day"]) not in nights: logged[r["target"]] = logged.get(r["target"], 0) + r["h"]
     return logged, {r["target"]: r["flag"] for r in query("SELECT * FROM flags")}
 
 @app.get("/api/tonight")
@@ -162,11 +246,14 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
         v = weather.verdict(wx, ev, s["gear"]["gust_limit"])
         return ng, res, ev, v, engine.sequence(res, ng, v.get("block"))
     ng, res, ev, verdict, seq = await asyncio.to_thread(work)
+    mine = my_photos()
+    for r in res: r["photo"] = mine.get(r["id"])
     a, b = ev["sunset"], ev["sunrise"]
     hours = [h for h in wx["hours"] if a and b and a - 3600 <= h["t"] <= b + 3600]
     sky = [h for h in wx["sky"] if a and b and a - 5400 <= h["t"] <= b + 5400]
     return {"day": d.isoformat(), "site": st, "sites": [{"id": x["id"], "name": x["name"], "bortle": x["bortle"]} for x in engine.live_sites(s)],
             "optics": engine.optics(s["gear"]), "gear": s["gear"], "events": ev,
+            "gears": [{"id": g["id"], "name": g["name"]} for g in s["rigs"]],
             "verdict": verdict,
             "weather": {"hours": hours, "sky": sky, "fetched": wx["fetched"], "source": wx.get("source")},
             "track": {"unix": [int(x) for x in ng["unix"][::3]], "sun": [round(float(x), 1) for x in ng["sun"][::3]],
@@ -180,6 +267,11 @@ async def target_months(tid: str, site: Optional[str] = None):
     st = pick_site(load_settings(), site)
     year = datetime.now(timezone.utc).year
     return {"months": await asyncio.to_thread(engine.months, st, engine.BY_ID[tid], year)}
+
+@app.get("/api/seasons")
+async def all_seasons(site: Optional[str] = None):
+    st = pick_site(load_settings(), site)
+    return await asyncio.to_thread(engine.seasons, st, datetime.now(timezone.utc).year)
 
 @app.get("/api/outlook")
 async def outlook(site: Optional[str] = None):
@@ -196,7 +288,7 @@ async def outlook(site: Optional[str] = None):
             top = {}
             for r in engine.evaluate(s, st, d, None, logged, flags):
                 if r["flag"] in ("hidden", "done"): continue
-                top.setdefault("dual" if r["dual"] else "broad", {k: r[k] for k in ("id", "ref", "name", "score")})
+                top.setdefault("dual" if r["dual"] else "broad", {k: r[k] for k in ("id", "ref", "name", "score", "filter")})
                 if len(top) == 2: break
             out.append({"day": d.isoformat(), "events": ev, "verdict": weather.verdict(wx, ev, s["gear"]["gust_limit"]), "top": top})
         return out
@@ -257,11 +349,33 @@ def get_settings(): return load_settings()
 def put_settings(body: Settings):
     ids = [x.id for x in body.sites]
     if len(set(ids)) != len(ids): raise HTTPException(422, "Two sites share an id")
+    wrong = kit.problem(body.kit.model_dump(), [r.model_dump() for r in body.rigs])
+    if wrong: raise HTTPException(422, wrong)
+    rigs = [r.id for r in body.rigs]
+    if body.active_rig not in rigs: body.active_rig = rigs[0]
     live = [x.id for x in body.sites if not x.archived]
     if not live: raise HTTPException(422, "Keep at least one site that is not archived")
     if body.active_site not in live: body.active_site = live[0]
     query("INSERT INTO settings(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", body.model_dump_json())
     return load_settings()
+
+def find_rig(s, rid):
+    rig = next((r for r in s["rigs"] if r["id"] == rid), None)
+    if not rig: raise HTTPException(404, "Unknown rig")
+    return rig
+
+@app.put("/api/rig/{rid}/use")
+def use_rig(rid: str):
+    s = load_settings()
+    s["active_rig"] = find_rig(s, rid)["id"]
+    return put_settings(Settings(**s))
+
+@app.put("/api/rig/{rid}/filters")
+def set_filters(rid: str, body: FiltersOn):
+    """Turn a rig's filters on or off. Stays that way until changed."""
+    s = load_settings()
+    for f in find_rig(s, rid)["filters"]: f["on"] = f["id"] in body.on
+    return put_settings(Settings(**s))
 
 @app.get("/api/log")
 def get_log():
@@ -275,8 +389,8 @@ def get_log():
 @app.post("/api/log", status_code=201)
 def add_log(e: Entry):
     if e.target not in engine.BY_ID: raise HTTPException(404, "Unknown target")
-    query("INSERT INTO log(target,day,filter,hours,site,notes) VALUES(?,?,?,?,?,?)",
-          e.target, e.day.isoformat(), e.filter, e.hours, e.site, e.notes)
+    query("INSERT INTO log(target,day,filter,hours,site,notes,gear) VALUES(?,?,?,?,?,?,?)",
+          e.target, e.day.isoformat(), e.filter, e.hours, e.site, e.notes, load_settings()["gear"]["name"])
     return {"ok": True}
 
 @app.delete("/api/log/{eid}")
@@ -291,6 +405,38 @@ def set_flag(tid: str, body: Flag):
     else: query("DELETE FROM flags WHERE target=?", tid)
     return {"ok": True}
 
+def my_photos():
+    """Targets with the user's own picture, and a version number that changes with each upload."""
+    return {p.name[:-10]: p.stat().st_mtime_ns // 1_000_000 for p in (DATA / "photos").glob("*_frame.jpg")}
+
+class Photo(BaseModel):
+    frame: str = Field(max_length=16_000_000)      # base64 JPEGs, already sized by the page
+    thumb: str = Field(max_length=2_000_000)
+
+@app.put("/api/target/{tid}/photo")
+def set_photo(tid: str, body: Photo):
+    if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    try: files = {k: base64.b64decode(getattr(body, k), validate=True) for k in ("thumb", "frame")}
+    except (binascii.Error, ValueError): raise HTTPException(422, "That picture did not arrive in one piece")
+    if not all(v.startswith(b"\xff\xd8\xff") for v in files.values()): raise HTTPException(422, "That is not a JPEG picture")
+    for k, v in files.items():      # the frame goes last, since it marks the photo as ready
+        path = DATA / "photos" / f"{tid}_{k}.jpg"
+        tmp = path.with_suffix(f".{time.monotonic_ns()}.tmp")
+        tmp.write_bytes(v); tmp.replace(path)
+    return {"photo": my_photos()[tid]}
+
+@app.delete("/api/target/{tid}/photo")
+def del_photo(tid: str):
+    if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    for k in ("frame", "thumb"): (DATA / "photos" / f"{tid}_{k}.jpg").unlink(missing_ok=True)
+    return {"ok": True}
+
+@app.get("/api/img/{tid}/mine")
+def own_photo(tid: str, view: Literal["thumb", "frame"] = "thumb"):
+    path = DATA / "photos" / f"{tid}_{view}.jpg"
+    if tid not in engine.BY_ID or not path.exists(): raise HTTPException(404, "No photo yet")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
+
 @app.get("/api/img/{tid}")
 async def image(tid: str, view: Literal["thumb", "frame"] = "thumb"):
     """Sky survey cutout from CDS, fetched once and kept on disk."""
@@ -298,20 +444,20 @@ async def image(tid: str, view: Literal["thumb", "frame"] = "thumb"):
     t = engine.TARGETS[engine.BY_ID[tid]]
     if view == "frame":
         o = engine.optics(load_settings()["gear"])
-        turned = t["h"] > t["w"]
-        w, h = (o["fov_h"], o["fov_w"]) if turned else (o["fov_w"], o["fov_h"])
+        fr = engine.framing(t, load_settings()["gear"]); up = fr["up"]
+        w, h = (o["fov_h"], o["fov_w"]) if fr["tall"] else (o["fov_w"], o["fov_h"])
         px = (1200, round(1200 * h / w)) if w >= h else (round(1200 * w / h), 1200)
         fov = max(w, h) / 60
     else:
-        px, fov = (320, 320), min(max(t["w"], t["h"], 6) * 1.35 / 60, 6)
-    path = DATA / "images" / f"{tid}_{view}_{fov:.2f}_{px[0]}.jpg"
+        up, px, fov = 0, (320, 320), min(max(t["w"], t["h"], 6) * 1.35 / 60, 40)
+    path = DATA / "images" / f"{tid}_{view}_{fov:.2f}_{px[0]}_{t['ra']:g}_{t['dec']:g}_{up}.jpg"
     if not path.exists():
         async with IMG_GATE:
             if not path.exists():
                 try:
                     r = await app.state.http.get("https://alasky.cds.unistra.fr/hips-image-services/hips2fits", params={
-                        "hips": "CDS/P/DSS2/color", "ra": t["ra"], "dec": t["dec"], "fov": round(fov, 4),
-                        "width": px[0], "height": px[1], "projection": "TAN", "format": "jpg"}, timeout=40)
+                        "hips": "CDS/P/Mellinger/color" if fov > 12 else "CDS/P/DSS2/color", "ra": t["ra"], "dec": t["dec"], "fov": round(fov, 4),
+                        "width": px[0], "height": px[1], "projection": "TAN" if fov < 50 else "STG", "rotation_angle": -up, "format": "jpg"}, timeout=40)
                     r.raise_for_status()
                     if not r.content.startswith(b"\xff\xd8"): raise ValueError("not a JPEG")
                 except (httpx.HTTPError, ValueError) as e:
@@ -320,6 +466,41 @@ async def image(tid: str, view: Literal["thumb", "frame"] = "thumb"):
                 tmp = path.with_suffix(f".{time.monotonic_ns()}.tmp")
                 tmp.write_bytes(r.content); tmp.replace(path)
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
+
+@app.get("/api/library")
+def get_library():
+    lib, lost = library_totals()
+    for k, v in lib.items():
+        t = engine.TARGETS[engine.BY_ID[k]]; v["name"], v["ref"] = t["name"], t["ref"]
+    return {"status": {**library.state, "mounted": library.mounted(IMAGES)}, "unmatched": lost,
+            "targets": sorted(lib.values(), key=lambda v: v["nights"][0]["day"] if v["nights"] else "", reverse=True)}
+
+@app.post("/api/library/scan")
+async def start_scan():
+    if not library.mounted(IMAGES): raise HTTPException(409, "No image folder is connected")
+    if not library.state["scanning"]: app.state.scan = asyncio.create_task(scan_images())
+    return {"ok": True}
+
+class Alias(BaseModel):
+    object: str = Field(max_length=200)
+    target: Optional[str]
+
+@app.put("/api/library/alias")
+def set_alias(a: Alias):
+    if a.target is None: query("DELETE FROM aliases WHERE object=?", a.object)
+    elif a.target != "ignore" and a.target not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    else: query("INSERT INTO aliases VALUES(?,?) ON CONFLICT(object) DO UPDATE SET target=excluded.target", a.object, a.target)
+    return {"ok": True}
+
+class Applied(BaseModel):
+    hours: Optional[float] = Field(ge=0, le=5000)
+
+@app.put("/api/library/applied/{tid}")
+def set_applied(tid: str, body: Applied):
+    if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    if body.hours is None: query("DELETE FROM applied WHERE target=?", tid)
+    else: query("INSERT INTO applied VALUES(?,?) ON CONFLICT(target) DO UPDATE SET hours=excluded.hours", tid, body.hours)
+    return {"ok": True}
 
 @app.get("/api/health")
 def health(): return {"ok": True}

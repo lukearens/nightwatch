@@ -4,7 +4,7 @@ Suggests what to photograph tonight from your gear, sky, Moon, horizon and forec
 
 ## Install on a Synology NAS
 1. In File Station, create `docker/nightwatch` and extract this folder's contents there, so `compose.yaml` sits directly inside it.
-2. Create an empty `data` folder next to `compose.yaml`.
+2. Make sure `data` and `images` folders sit next to `compose.yaml`. Create them if they are missing.
 3. In Container Manager, open Project, then Create. Pick that folder and use the existing `compose.yaml`. The first build takes a few minutes.
 4. Open `http://NAS-ADDRESS:8474`.
 5. In your reverse proxy, add a host that points to `http://localhost:8474`. HTTPS is needed for offline use, "Use my location" and copying coordinates.
@@ -13,13 +13,45 @@ There is no login. Keep it on your LAN or VPN, or put access control in front of
 
 To update, replace the files (keep `data/`), then in Container Manager choose the project, Action, Build.
 
+## Exposure time from your image files
+Nightwatch can read the headers of your FITS files and add up exposure time by target, filter and night. It opens the folder read only.
+
+1. In `compose.yaml`, change `./images` to your photo folder, for example `/volume1/astro:/images:ro`.
+2. In Container Manager, stop the project, then choose Action, Build.
+3. Open Log in the app. It checks for new files every 30 minutes, or when you choose Check now.
+
+- **Captured** is every raw light frame ever seen. Copies and calibrated versions count once, and subs you later delete stay counted.
+- **Applied** is what went into your finished stack. It is read from Siril FITS stacks and PixInsight XISF masters (named `master...` or `integration...`) saved in the folder, or you can enter it on the target's page. The newest stack for each filter counts.
+- The filter is only recorded if the capture software knows it. Otherwise, put the filter's name in a folder name, such as `M31/L-Ultimate/`.
+
 ## Sites
 Use the site menu at the top to switch, add or compare. Set a position by tapping the map, using your phone's location, or pasting coordinates or a full map link (short `goo.gl` links hide the position). The first site in Settings is your home base, and Compare sites shows what each site is worth tonight in hours at home. Archived sites keep their log entries.
 
 The map loads tiles from OpenStreetMap in your browser while the site form is open. Elevation and time zone come from Open-Meteo.
 
+## Gear
+Under Settings, **Equipment** holds everything you own, saved once: scopes and lenses, reducers, cameras, filters, mounts and accessories. **Rigs** are built from it, and you switch rigs there or in the menu at the top. Correct a number on one item and every rig that uses it follows.
+
+- Each rig carries the filters that fit it, and "No filter" is always one of them. On the Tonight page, turn filters on or off for what you have with you. Nightwatch recommends the best one for each target, and the choice stays until you change it.
+- For a camera lens, set the f-stop you shoot at, and the focal length if it zooms. Cameras a lens cannot reach are not offered.
+- Narrow filters lose signal on very fast lenses. The hours include a rough estimate of that.
+- Catalog numbers in `app/static/gear.json` are typical published values, so check them. Mono estimates assume time split between filters.
+
+## Targets
+The Targets page lists the whole catalog and your own list. Tap the plus on any target to add it. Your list is grouped by what is well placed now and what is coming up at the current site, and the My list button on Tonight ranks only those targets.
+
+When you mark a target Done, you can add your own finished picture. It replaces the sky survey photo everywhere in the app. Export a JPG or PNG from your editor first, since browsers cannot open FITS, XISF or most TIFF files. Pictures are stored in `data/photos`, scaled down, without their location or camera details.
+
 ## How the numbers work
 For every 10 minutes of the night, the app estimates signal and sky background for each target, including moonlight, height and light pollution. "Hours to goal" is the time to reach a signal to noise ratio of 20 in 4x4 pixel blocks. Emission line strengths and dust brightness in `tools/curated.txt` are hand estimates, so treat hours as good to about a factor of two. Tune `SNR_GOAL` in `app/engine.py` if your results differ.
+
+## Tonight's sky and list
+Click a target in the sky, the list or the suggested run to focus it everywhere. It gets a gold ring, its path across the sky, and its height and direction, which follow along while the night plays. Click it again for details. Press Escape or click empty sky to let go. On a phone, tapping the list opens details right away, and tapping the sky shows a card below it.
+
+The weather panel covers sunset to sunrise. Click an hour to move the whole page to that time.
+
+## Camera angle
+Each target shows the camera angle that fits it best in your frame, and the picture at the top is turned to match. Nightwatch says to keep the camera level when that already fits, since turning it by hand means new flats. Angles are for the long side of the sensor, measured from north toward east, and 180° more gives the same framing. Your plate solving app may count angles differently, so compare its picture with this one the first time.
 
 ## Changing the target list
 Edit `tools/curated.txt`, then run `tools/build_catalog.py` with OpenNGC's `NGC.csv` and `addendum.csv` and Stellarium's `catalog.txt`.

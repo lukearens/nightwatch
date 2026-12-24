@@ -1,4 +1,8 @@
-data/
+data/*
+!data/.gitkeep
+images/*
+!images/.gitkeep
 !app/data/
+!app/data/*
 __pycache__/
 .pytest_cache/

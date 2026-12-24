@@ -1,5 +1,6 @@
 import copy, json, os, tempfile
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
+os.environ["IMAGES_DIR"] = tempfile.mkdtemp()
 from datetime import date, datetime, timezone
 import httpx, numpy as np, pytest
 from fastapi.testclient import TestClient
@@ -42,8 +43,8 @@ def test_night_rollover():
 def test_optics_and_mosaic():
     o = e.optics(e.DEFAULTS["gear"])
     assert o["scale"] == pytest.approx(1.915, abs=.01) and o["fov_w"] / 60 == pytest.approx(3.32, abs=.02)
-    assert not e.framing({"w": 60, "h": 190}, e.DEFAULTS["gear"])["mosaic"]
-    assert e.framing({"w": 200, "h": 180}, e.DEFAULTS["gear"])["panels"] == [1, 2]
+    assert not e.framing({"w": 60, "h": 190, "pa": 90}, e.DEFAULTS["gear"])["mosaic"]
+    assert e.framing({"w": 200, "h": 180, "pa": 90}, e.DEFAULTS["gear"])["panels"] == [1, 2]
 
 def test_horizon_blocks():
     s = copy.deepcopy(HOME); s["horizon"] = [[0, 0], [90, 0], [135, 70], [225, 70], [270, 0]]
@@ -142,7 +143,206 @@ def test_locate(client):
     finally: del METEO["timezone"], METEO["elevation"]
     assert client.get("/api/locate?lat=95&lon=0").status_code == 422
 
+def test_seasons(client):
+    r = client.get("/api/seasons?site=home").json()
+    assert len(r) == len(e.TARGETS)
+    for t in ("m42", "m31", "ngc7000"):      # must agree with the single target view
+        assert r[t] == client.get(f"/api/target/{t}/months?site=home").json()["months"]
+    assert max(range(12), key=lambda i: r["m42"][i]) in (0, 11) and r["m42"][6] == 0
+
+def rig(filters=(("none", None, 120, True), ("l-ultimate", 3.0, 300, True)), **k):
+    names = {"none": "No filter", "l-ultimate": "L-Ultimate"}
+    return {**e.DEFAULTS, "gear": {**e.DEFAULTS["gear"], **k, "filters": [{"id": i, "name": names.get(i, i), "bw": b, "sub": s, "on": on} for i, b, s, on in filters]}}
+NONE, ULT = ("none", None, 120, True), ("l-ultimate", 3.0, 300, True)
+LENS = dict(kind="lens", aperture=None, obstruction=0, mount="EF")
+
+def test_rig_physics():
+    d = date(2027, 1, 7); ref = lambda *f, **k: by(e.evaluate(rig(f or (NONE, ULT), **k), HOME, d))
+    a = ref()
+    assert a["m101"]["ref_hours"]["home"] == pytest.approx(31.3, abs=.2)       # the standard rig keeps its calibration
+    assert a["ic1805"]["ref_hours"]["home"] == pytest.approx(6.0, abs=.1)
+    none, wide, dslr, mono = ref(NONE), ref(NONE, ("x", 7, 300, True)), ref(ha_pass=25), ref(mono=True, qe=91)
+    t = "ic1805"
+    assert a[t]["need"] < wide[t]["need"] < none[t]["need"] and none[t]["filter"] == "No filter"
+    assert dslr[t]["need"] > 2 * a[t]["need"] and dslr["m101"]["need"] == a["m101"]["need"]
+    assert mono[t]["need"] < a[t]["need"]
+    assert e.optics(rig(reducer=.7)["gear"])["f_ratio"] == pytest.approx(3.78)
+    big = ref(aperture=203, focal=2032, obstruction=34)
+    assert big["m57"]["frame"]["score"] > a["m57"]["frame"]["score"] and big["m31"]["frame"]["mosaic"]
+
+def test_best_filter_and_toggles():
+    d = date(2027, 1, 7); run = lambda *f: e.evaluate(rig(f), HOME, d)
+    both = by(run(NONE, ULT)); assert both["ic1805"]["filter"] == "L-Ultimate" and both["m101"]["filter"] == "No filter"
+    off = by(run(NONE, (*ULT[:3], False))); assert off["ic1805"]["filter"] == "No filter"
+    assert {f["id"]: f["need"] for f in off["ic1805"]["filters"]} == {f["id"]: f["need"] for f in both["ic1805"]["filters"]}   # still shown for comparison
+    only = run((*NONE[:3], False), ULT); assert {r["filter"] for r in only} == {"L-Ultimate"}
+    assert by(only)["m101"]["need"] > 5 * both["m101"]["need"]                                # galaxies suffer through a dual band
+    three = by(run(NONE, ULT, ("x", 7, 300, True)))["ic1805"]; assert three["filter"] == "L-Ultimate" and len(three["filters"]) == 3
+
+def test_lenses():
+    K = copy.deepcopy(e.DEFAULTS["kit"]); R = e.DEFAULTS["rigs"][0]
+    K["optics"] += [dict(LENS, id="s85", name="85", focal=85, focal_max=None, fstop=1.4, fstop_max=None), dict(LENS, id="zoom", name="Z", focal=150, focal_max=600, fstop=5, fstop_max=6.3)]
+    g = main.kit.resolve(K, {**R, "optic": "s85", "fstop": 2.8}); o = e.optics(g)
+    assert g["aperture"] == pytest.approx(30.36, abs=.01) and o["fov_w"] / 60 == pytest.approx(15.7, abs=.1)
+    assert e.optics(main.kit.resolve(K, {**R, "optic": "s85", "fstop": 1.0}))["f_ratio"] == pytest.approx(1.4)      # cannot open past the lens
+    z = lambda **k: e.optics(main.kit.resolve(K, {**R, "optic": "zoom", **k}))
+    assert z(focal=600)["f_ratio"] == pytest.approx(6.3) and z()["focal"] == 150 and z(focal=900)["focal"] == 600 and 5 < z(focal=300)["f_ratio"] < 6.3
+    assert e.optics({"focal": 15, "aperture": 5, "pixel": 4.39, "px_w": 8192, "px_h": 5464})["fov_w"] / 60 == pytest.approx(100, abs=1)
+    assert e.filter_pass(5.4, 3) == 1 and .5 < e.filter_pass(2.8, 3) < .7 and e.filter_pass(1.4, 3) < .2
+    r = by(e.evaluate({**e.DEFAULTS, "gear": g}, HOME, date(2027, 1, 7)))
+    assert r["orion-the-whole-constellation"]["score"] > r["m57"]["score"]
+    assert by(e.evaluate(e.DEFAULTS, HOME, date(2027, 1, 7)))["summer-triangle"]["score"] == 0
+
+def test_rigs_saved_and_switched(client):
+    s = client.get("/api/settings").json(); save = lambda x: client.put("/api/settings", json=x, headers=W)
+    s["kit"]["optics"].append({"id": "c8", "name": "C8", "focal": 2032, "aperture": 203, "obstruction": 34})
+    s["rigs"].append({**s["rigs"][0], "id": "c8", "name": "C8 rig", "optic": "c8", "filters": [{"id": "none", "sub": 60, "on": True}]})
+    assert save(s).status_code == 200
+    assert client.get("/api/tonight").json()["gear"]["id"] == "main"
+    assert client.put("/api/rig/c8/use", headers=W).json()["gear"]["name"] == "C8 rig"
+    assert client.get("/api/tonight").json()["optics"]["f_ratio"] == pytest.approx(10, abs=.1)
+    client.post("/api/log", json={"target": "m57", "day": "2026-12-23", "filter": "No filter", "hours": 1, "site": "x"}, headers=W)
+    row = client.get("/api/log").json()[0]; assert row["gear"] == "C8 rig"; client.delete(f"/api/log/{row['id']}", headers=W)
+    assert client.put("/api/rig/nope/use", headers=W).status_code == 404
+    # filter toggles stick, and one always stays on
+    on = lambda *f: client.put("/api/rig/main/filters", json={"on": f}, headers=W)
+    assert on("none").status_code == 200 and [f["on"] for f in client.get("/api/settings").json()["rigs"][0]["filters"]] == [True, False]
+    assert on().status_code == 422; assert on("none", "l-ultimate").status_code == 200
+    # equipment in use cannot disappear, and bad references are refused
+    s = client.get("/api/settings").json(); bad = copy.deepcopy(s); bad["kit"]["optics"].pop(); r = save(bad)
+    assert r.status_code == 422 and "C8 rig" in r.json()["detail"]
+    bad = copy.deepcopy(s); bad["kit"]["filters"] = []; assert save(bad).status_code == 422
+    bad = copy.deepcopy(s); bad["kit"]["optics"][1]["aperture"] = None; assert save(bad).status_code == 422
+    s["rigs"].pop(); s["kit"]["optics"].pop()
+    assert save(s).json()["active_rig"] == "main"
+
+def test_old_settings_and_log_upgrade(client):
+    put = lambda o: main.query("INSERT INTO settings(id,body) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", json.dumps(o))
+    put({"active_site": "home", "sites": e.DEFAULTS["sites"], "gear": {"name": "Old rig", "aperture": 61, "focal": 360}})
+    s = client.get("/api/settings").json()
+    assert s["gear"]["name"] == "Old rig" and s["gear"]["focal"] == 360 and s["gear"]["pixel"] == 3.76
+    # the release with whole rigs: shared items are stored once
+    G = {**main.LEGACY_GEAR, "notes": "AM3N, TC40 tripod, EAF, AC power"}
+    put({"active_site": "home", "sites": e.DEFAULTS["sites"], "active_gear": "b", "gears": [G, {**G, "id": "b", "name": "Reduced", "reducer": .75, "dual_bw": None, "dual_name": "", "notes": "mine"}]})
+    s = client.get("/api/settings").json()
+    assert [len(s["kit"][k]) for k in ("optics", "reducers", "cameras", "filters", "extras")] == [1, 1, 1, 1, 3]
+    assert s["active_rig"] == "b" and len(s["gear"]["filters"]) == 1 and s["rigs"][1]["notes"] == "mine" and s["rigs"][0]["notes"] == "AC power"
+    assert client.put("/api/settings", json=s, headers=W).status_code == 200 and "gears" not in json.loads(main.query("SELECT body FROM settings")[0]["body"])
+    main.query("ALTER TABLE log DROP COLUMN gear"); main.init_db()
+    assert client.get("/api/log").status_code == 200
+    main.query("DELETE FROM settings")
+
+def test_gear_library():
+    lib = json.loads((main.STATIC / "gear.json").read_text())
+    model = {"optics": main.Optic, "reducers": main.Reducer, "cameras": main.Camera, "filters": main.Filter, "extras": main.Item}
+    assert set(lib) == set(model)
+    for k, items in lib.items():
+        assert len({x["name"] for x in items}) == len(items)
+        for x in items: model[k](id="x", **{a: b for a, b in x.items() if a != "group"})
+    for o in lib["optics"]: assert o["fstop"] if o["kind"] == "lens" else 1.3 < o["focal"] / o["aperture"] < 16, o["name"]
+    for k in ("optics", "cameras", "filters", "extras"):     # the starting equipment matches the catalog
+        for x in e.DEFAULTS["kit"][k]:
+            c = next(y for y in lib[k] if y["name"] == x["name"]); assert all(x[a] == b for a, b in c.items() if a != "group"), x["name"]
+
+def fits(path, **h):
+    cards = ["SIMPLE  =                    T"] + [f"{k.replace('_', '-'):8}= " + (f"'{v}'" if isinstance(v, str) else f"{v:>20}") for k, v in h.items()] + ["END"]
+    body = "".join(c.ljust(80) for c in cards).encode(); path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body.ljust(-(-len(body) // 2880) * 2880) + b"\0" * 2880); os.utime(path, (1.79e9, 1.79e9))
+
+@pytest.fixture
+def images(tmp_path, monkeypatch, client):
+    monkeypatch.setattr(main, "IMAGES", tmp_path)
+    for t in ("files", "frames", "stacks", "aliases", "applied", "log"): main.query(f"DELETE FROM {t}")
+    yield tmp_path
+    for t in ("files", "frames", "stacks", "aliases", "applied", "log"): main.query(f"DELETE FROM {t}")
+
+def rescan(client):
+    main.library.scan(main.IMAGES, main.db, ["L-Ultimate"])
+    r = client.get("/api/library").json(); assert not r["status"]["error"]
+    return {t["id"]: t for t in r["targets"]}, r["unmatched"]
+
+def test_captured_time(client, images):
+    sub = lambda n, t, **k: fits(images / n, **{"EXPTIME": 300.0, "IMAGETYP": "Light Frame", "OBJECT": "M 31", "DATE_OBS": t, **k})
+    sub("Autorun/Light/M 31/a1.fit", "2026-10-10T02:00:00.5"); sub("Autorun/Light/M 31/a2.fit", "2026-10-10T06:05:00.5")
+    sub("work/copy_of_a1.fit", "2026-10-10T02:00:00.5")                                   # a copy counts once
+    sub("@eaDir/a9.fit", "2026-10-10T09:00:00"); sub("Dark/d.fit", "2026-10-10T10:00:00", IMAGETYP="Dark Frame")
+    sub("L-Ultimate/h.fit", "2026-10-11T04:00:00", OBJECT="FOV", RA=38.2, DEC=61.4)       # placed by coordinates
+    sub("x/z.fit", "2026-10-11T05:00:00", OBJECT="Comet X")
+    (images / "bad.fit").write_bytes(b"junk"); os.utime(images / "bad.fit", (1.79e9, 1.79e9))
+    lib, lost = rescan(client)
+    assert lib["m31"]["subs"] == 2 and lib["m31"]["captured"] == pytest.approx(.17)
+    assert [n["day"] for n in lib["m31"]["nights"]] == ["2026-10-09"]                     # UTC times, one local night
+    assert lib["ic1805"]["filters"][0]["name"] == "L-Ultimate"
+    assert [x["object"] for x in lost] == ["Comet X"]
+    client.put("/api/library/alias", json={"object": "Comet X", "target": "ignore"}, headers=W)
+    assert rescan(client)[1] == []
+    e1 = {"target": "m31", "filter": "No filter", "hours": 5, "site": "x"}
+    client.post("/api/log", json={**e1, "day": "2026-10-09"}, headers=W); client.post("/api/log", json={**e1, "day": "2026-09-01", "hours": 2}, headers=W)
+    assert by(client.get("/api/tonight").json()["targets"])["m31"]["logged"] == pytest.approx(2.2, abs=.05)
+    (images / "Autorun/Light/M 31/a2.fit").unlink()
+    assert rescan(client)[0]["m31"]["subs"] == 2                                          # culled subs were still captured
+
+def test_saving_during_a_slow_scan(client, images, monkeypatch):
+    import threading, time
+    for i in range(12): fits(images / f"{i}.fit", EXPTIME=60.0, IMAGETYP="Light", OBJECT="M31", DATE_OBS=f"2026-10-10T02:{i:02}:00")
+    real = main.library.describe
+    monkeypatch.setattr(main.library, "describe", lambda *a: (time.sleep(.1), real(*a))[1])
+    t = threading.Thread(target=rescan, args=(client,)); t.start(); time.sleep(.4); a = time.time()
+    assert client.put("/api/target/m42/flag", json={"flag": "favorite"}, headers=W).status_code == 200
+    assert t.is_alive() and time.time() - a < .4; t.join()
+    client.put("/api/target/m42/flag", json={"flag": None}, headers=W)
+    assert rescan(client)[0]["m31"]["subs"] == 12
+
+def test_applied_time(client, images):
+    fits(images / "M31/r1.fit", EXPTIME=300.0, IMAGETYP="Light", OBJECT="M31", DATE_OBS="2026-10-10T02:00:00")
+    fits(images / "M31/result_7200s.fit", EXPTIME=300.0, STACKCNT=24, LIVETIME=7200.0, OBJECT="M31", IMAGETYP="Light")
+    fits(images / "M31/Stacked24_M31_300.0s_x.fit", EXPTIME=300.0, STACKCNT=99, OBJECT="M31")   # ASIAIR live stack
+    lib, _ = rescan(client); assert (lib["m31"]["applied"], lib["m31"]["source"], lib["m31"]["subs"]) == (2.0, "stack", 1)
+    xml = ('<?xml version="1.0"?><xisf xmlns="http://www.pixinsight.com/xisf"><Image><FITSKeyword name="EXPTIME" value="180." comment=""/>'
+           '<FITSKeyword name="OBJECT" value="\'M 42\'" comment=""/><FITSKeyword name="HISTORY" value="" comment="ImageIntegration.numberOfImages: 40"/></Image></xisf>').encode()
+    p = images / "pi/masterLight_BIN-1_FILTER-NoFilter.xisf"; p.parent.mkdir(); p.write_bytes(b"XISF0100" + len(xml).to_bytes(4, "little") + b"\0" * 4 + xml); os.utime(p, (1.79e9, 1.79e9))
+    lib, _ = rescan(client); assert lib["m42"]["applied"] == 2.0
+    client.put("/api/library/applied/m31", json={"hours": 1.5}, headers=W)
+    assert rescan(client)[0]["m31"]["applied"] == 1.5
+    client.put("/api/library/applied/m31", json={"hours": None}, headers=W); (images / "M31/result_7200s.fit").unlink()
+    assert rescan(client)[0]["m31"]["applied"] is None
+
+def test_names():
+    m = lambda o, ra=None, dec=None: main.library.match(o, ra, dec, {})
+    for o, t in (("M 31", "m31"), ("Messier 31", "m31"), ("NGC7000", "ngc7000"), ("Sh 2-129", "sh2-129"), ("SH2-101", "sh2-101"), ("heart nebula", "ic1805"), ("Andromeda Galaxy", "m31"), ("M 31 Panel 2", "m31")):
+        assert m(o) == t, o
+    assert m("B33", 85.25, -2.46) == "ic434" and m("Unknown") is None and m("Nowhere", 200, -60) is None
+
+def test_own_photo(client):
+    import base64
+    b = lambda x: base64.b64encode(x).decode(); jpg = b"\xff\xd8\xff" ; put = lambda t="m31", **k: client.put(f"/api/target/{t}/photo", json={"frame": b(jpg + b"big"), "thumb": b(jpg + b"small"), **k}, headers=W)
+    photo = lambda: by(client.get("/api/tonight").json()["targets"])["m31"]["photo"]
+    assert photo() is None and client.get("/api/img/m31/mine").status_code == 404
+    first = put().json()["photo"]; assert photo() == first
+    assert client.get("/api/img/m31/mine?view=frame").content == jpg + b"big" and client.get("/api/img/m31/mine").content == jpg + b"small"
+    assert put("nope").status_code == 404 and put(frame=b(b"GIF89a")).status_code == 422 and put(thumb="***").status_code == 422
+    assert client.put("/api/target/m31/photo", json={}).status_code == 403
+    assert client.get("/api/img/m31/mine?view=frame").content == jpg + b"big"        # a bad upload leaves the old one alone
+    client.delete("/api/target/m31/photo", headers=W); assert photo() is None
+
 def test_images_are_cached(client):
     for _ in range(2): assert client.get("/api/img/m42?view=frame").content.startswith(b"\xff\xd8")
     assert client.calls.count("alasky.cds.unistra.fr") == 1
     assert client.get("/api/img/..%2f").status_code == 404
+
+def test_camera_angle():
+    g = rig((NONE, ULT))["gear"]; f = lambda i, **k: e.framing({**e.TARGETS[e.BY_ID[i]], **k}, g)
+    assert f("m57")["angle"] == 90 and f("ngc6992")["angle"] == 90           # fits level, so leave the camera alone
+    m31 = f("m31"); assert m31["angle"] % 90 and abs(m31["angle"] - 35) <= 10 and m31["fill"] < 1 < m31["level_fill"] and not m31["mosaic"]
+    assert f("ic434")["angle"] == 0 and f("ic434")["tall"] and f("barnard-s-loop-section")["panels"] == [2, 1]
+    assert f("m31", pa=0)["angle"] == 0 and f("m31", pa=0)["tall"] and f("m31", pa=90)["angle"] == 90
+    for pa in range(0, 180, 7):
+        r = f("m31", pa=pa); assert -45 <= r["up"] <= 45 and r["fill"] <= r["level_fill"] + .001
+    assert all(t["w"] >= t["h"] and 0 <= t["pa"] <= 180 for t in e.TARGETS)
+
+def test_merged_targets_keep_their_history(client):
+    import app.main as m
+    m.query("INSERT INTO flags VALUES('sh2-184','favorite')"); m.query("INSERT INTO log(target,day,filter,hours,site) VALUES('sh2-240','2026-12-01','x',2,'s')")
+    m.init_db()
+    t = by(client.get("/api/tonight").json()["targets"])
+    assert t["ngc281"]["flag"] == "favorite" and t["spaghetti-nebula-simeis-147"]["logged"] == 2
