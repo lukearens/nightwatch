@@ -564,18 +564,47 @@ def sequence(results, ng, block=None, rotator=False, picks=()):
     return [{"id": i, "prime": i == top, "pick": i in picks, "near": i in near, "start": s, "end": e, "from": min(s, max(a, rows[i]["start"])),
              "to": max(e, min(b, rows[i]["end"])), "turn": not rotator and k > 0 and turned(rows[i], rows[out[k - 1][0]])} for k, (i, s, e) in enumerate(out)]
 
-POLAR_SUN = -7       # Sun height when a camera can usually find enough stars to polar align. A rule of thumb, not a measurement
+# Polar alignment by plate solving: a short exposure has to show enough stars against the twilight
+POLAR_SUBS, POLAR_STARS, POLAR_SNR = (2, 10), 20, 10     # seconds (the longer one only if it is needed), stars in the frame, and how far each stands above the noise
+POLAR_FULL = 10000                                  # electrons of sky per pixel that start to wash the frame out
+STARS = ((6, 7, 8, 9, 10, 11, 12, 13, 14, 15), (4800, 14000, 42000, 121000, 340000, 927000, 2.46e6, 6.29e6, 1.55e7, 3.69e7))    # whole sky, brighter than each magnitude
+
+def twilight_sky(sun):
+    """Twilight brightness overhead in V magnitudes per square arcsecond, for a Sun 5 to 15 degrees down (Patat et al. 2006)."""
+    z = -sun - 5
+    return 11.84 + 1.518 * z - 0.057 * z * z
+
+def polar_sun(gear, sqm):
+    """How far down the Sun must be before this rig can see enough stars to polar align, or None if it never can."""
+    o = optics(gear)
+    field = o["fov_w"] * o["fov_h"] / 3600
+    faint = float(np.interp(math.log10(POLAR_STARS * 41253 / field), np.log10(STARS[1]), STARS[0])) + 0.25      # air dims them a little
+    on = [f["bw"] for f in gear["filters"] if f["on"]] or [None]
+    bw = None if None in on else max(on)
+    width = bw * 10 * 0.88 if bw else 2800 if gear.get("mono") else 850         # as in rates()
+    gather = 1000 * width * math.pi / 4 * (gear["aperture"] / 10) ** 2 * (1 - (gear.get("obstruction", 0) / 100) ** 2) * 0.9 * 0.7 * gear.get("qe", 80) / 80
+    pixels = max(4, (6 / o["scale"]) ** 2)
+    for sub, sun in ((s, x) for s in POLAR_SUBS for x in np.arange(-5, -15.01, -0.1)):
+        star, sky = sub * gather * 10 ** (-0.4 * faint), sub * gather * o["scale"] ** 2 * (10 ** (-0.4 * twilight_sky(sun)) + 10 ** (-0.4 * sqm))
+        if sky < POLAR_FULL and star / math.sqrt(star + pixels * (sky + gear["read_noise"] ** 2)) >= POLAR_SNR: return round(float(sun), 1)
+    return None
+
+def polar_align(ng, gear, site):
+    sun = polar_sun(gear, site["sqm"])
+    return None if sun is None else _cross(ng["unix"], ng["sun"], sun, False)
+
+def _cross(x, y, level, rising):
+    """When a curve passes a level, interpolated between samples."""
+    s = y - level
+    for i in range(len(s) - 1):
+        if (s[i] < 0 <= s[i + 1]) if rising else (s[i] >= 0 > s[i + 1]):
+            return float(x[i] + (x[i + 1] - x[i]) * -s[i] / (s[i + 1] - s[i]))
+    return None
 
 def events(ng):
     """Sunset, darkness, dawn and Moon crossings, interpolated between samples."""
-    x, out = ng["unix"], {}
-    def cross(y, level, rising):
-        s = y - level
-        for i in range(len(s) - 1):
-            if (s[i] < 0 <= s[i + 1]) if rising else (s[i] >= 0 > s[i + 1]):
-                return float(x[i] + (x[i + 1] - x[i]) * -s[i] / (s[i + 1] - s[i]))
-        return None
-    for name, lvl, up in (("sunset", -0.83, False), ("sunrise", -0.83, True), ("polar_align", POLAR_SUN, False), ("dark_start", -18, False), ("dark_end", -18, True)):
+    out, cross = {}, lambda y, level, rising: _cross(ng["unix"], y, level, rising)
+    for name, lvl, up in (("sunset", -0.83, False), ("sunrise", -0.83, True), ("dark_start", -18, False), ("dark_end", -18, True)):
         out[name] = cross(ng["sun"], lvl, up)
     out["moonrise"] = cross(ng["moon_alt"], -0.83, True)
     out["moonset"] = cross(ng["moon_alt"], -0.83, False)

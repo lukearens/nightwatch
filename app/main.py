@@ -254,6 +254,7 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
         ng = engine.site_night(st, d)
         res = engine.evaluate(s, st, d, wx, logged, flags)
         ev = engine.events(ng)
+        ev["polar_align"] = engine.polar_align(ng, s["gear"], st)
         v = weather.verdict(wx, ev, s["gear"]["gust_limit"])
         seq = engine.sequence(res, ng, v.get("block"), s["gear"]["rotator"], picks)
         return ng, res, ev, v, seq, engine.alternates(res, ng, seq, v.get("block"), picks=picks)

@@ -70,7 +70,7 @@ The weather under the timeline lines up with it hour by hour. Click an hour to m
 
 Each bar under the hours covers the whole time a target is well placed. The bright part is when to shoot it in the suggested run. A star marks the prime target, the best pick of the night, which gets the main slot. Bars with no bright part are the next best targets for the same hours. Bars that overlap are stacked, and ones that do not share a row.
 
-Under the verdict, one line gives the earliest time you can expect to polar align, and the first target to schedule with its start time, so you can set up early and leave it to run. The polar align time is when the Sun is 7° below the horizon, a rule of thumb for when a camera can find enough stars. Clouds, haze and a slow lens push it later.
+Under the verdict, one line gives the earliest time you can expect to polar align, and the first target to schedule with its start time, so you can set up early and leave it to run. The polar align time is an estimate of when a short exposure (2 seconds, or 10 if it has to be) with your scope, camera and filter shows about 20 stars against the twilight and the site's sky brightness, which is what plate solving needs. A narrow filter or a small field pushes it later, and so do clouds and haze.
 
 To decide the night yourself, open a target and press **Shoot tonight**. You can pick up to six. Picks go first in the plan and share the night by when each is highest, and they get a flag. Their neighbors move to the top of the list as things you could also shoot, and get first claim on any time left over. The card says what to switch to when a pick is done. Picks are saved on the NAS and last until the next night starts at 9 am.
 

@@ -79,9 +79,17 @@ def test_every_night_evaluates(day):
 def hours(a, b, cloud, **k):
     return [{"t": t, "cloud": cloud(t), "temp": 0, "dew": -8, "wind": 5, "gust": 10, "precip": 0} | k for t in range(int(a) // 3600 * 3600, int(b) + 3600, 3600)]
 
+def test_polar_align_time_follows_the_sky_and_the_gear():
+    assert [round(e.twilight_sky(x), 1) for x in (-5, -10, -15)] == [11.8, 18.0, 21.3]
+    ng = e.site_night(HOME, date(2027, 1, 7)); ev = e.events(ng); g = BOTH["gear"]
+    at = e.polar_align(ng, g, HOME); assert ev["sunset"] + 20 * 60 < at < ev["dark_start"] and "polar_align" not in ev      # kept out of the outside view
+    only = lambda i: {**g, "filters": [{**f, "on": f["id"] == i} for f in g["filters"]]}
+    clear, narrow = e.polar_sun(only("none"), 18), e.polar_sun(only("l-ultimate"), 18); assert -15 < narrow < clear <= -5      # a narrow filter has to wait longer
+    assert e.polar_sun({**only("l-ultimate"), "aperture": 50}, 18) < narrow and e.polar_sun({**only("l-ultimate"), "aperture": 30}, 18) is not None and e.polar_sun(only("l-ultimate"), 16) <= narrow <= e.polar_sun(only("l-ultimate"), 21.9)
+    assert e.polar_sun({**only("l-ultimate"), "aperture": 5}, 18) is None
+
 def test_verdicts():
     ev = e.events(e.site_night(HOME, date(2027, 1, 7))); a, b = ev["dark_start"], ev["dark_end"]
-    assert 20 * 60 < ev["polar_align"] - ev["sunset"] < 50 * 60 and ev["polar_align"] < a - 3000        # after sunset, well before full dark
     v = lambda *x, **k: weather.verdict({"hours": hours(a, b, *x, **k)}, ev, 35)["status"]
     assert v(lambda t: 0) == "go" and v(lambda t: 100) == "no" and v(lambda t: 0, gust=60) == "no"
     assert v(lambda t: 0 if t < a + 3 * 3600 else 100) == "maybe"
