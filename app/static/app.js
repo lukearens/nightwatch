@@ -113,14 +113,17 @@ function focusTarget(id, scroll) {
   const el = $(`.rest [data-id="${id}"]`), r = el?.getBoundingClientRect(), v = view.getBoundingClientRect();
   if (r && (r.top < v.top + 8 || r.bottom > v.bottom - 8)) view.scrollBy({ top: (r.top + r.bottom - v.top - v.bottom) / 2, behavior: calm ? 'auto' : 'smooth' });
 }
+const STAR = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.6l2.6 5.4 5.9.8-4.3 4.1 1 5.9L10 15l-5.2 2.8 1-5.9L1.5 7.8l5.9-.8z"/></svg>';
+/* The top target of the night, which gets the main slot in the suggested run */
+const prime = t => S.data.sequence.some(s => s.prime && s.id === t.id) ? `<span class="prime">${STAR}Prime target</span>` : '';
 const rowHTML = (t, i) => `<button class="row in" style="--i:${Math.min(i, 14)}" data-id="${t.id}"><div class="pic">${pic(t, 'thumb', 60, 60)}</div>
- <div><h3>${title(t)}</h3><div class="meta num">${band(t)}<span>${needs(t)}</span></div><div class="why">${esc(t.why.join(', ') || kindName(t.kind))}</div>${LIVE}</div>
+ <div>${prime(t)}<h3>${title(t)}</h3><div class="meta num">${band(t)}<span>${needs(t)}</span></div><div class="why">${esc(t.why.join(', ') || kindName(t.kind))}</div>${LIVE}</div>
  ${spark(t, S.data)}<div class="score num" title="Score out of 100" aria-label="Score ${Math.round(t.score)} out of 100">${Math.round(t.score)}</div></button>`;
 const listHead = () => { const [a, b] = span(), near = t => Math.round(t / 3600) * 3600; return `<div class="lhead num"><span>The white part of each line is when to shoot</span><div><b>Height<em> in sky</em></b><span><i>${hr(near(a))}</i><i>${hr(near(b))}</i></span></div><b class="sc">Score</b></div>`; };
 function renderList() {
   const all = matches(), box = $('#list'), plain = !S.q && all.length;
   const hero = plain ? all[0] : null, rest = hero ? all.slice(1) : all;
-  $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap"><h2>${title(hero)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p>${LIVE}</div></button>` : '';
+  $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap">${prime(hero)}<h2>${title(hero)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p>${LIVE}</div></button>` : '';
   box.innerHTML = (rest.length ? listHead() : '') + rest.slice(0, S.shown).map(rowHTML).join('') || (hero ? '' : `<p class="empty">${S.mine && !S.data.targets.some(t => t.flag === 'favorite') ? 'Your list is empty. Add targets from the Targets page.' : 'Nothing matches. Clear the search or pick a different filter.'}</p>`);
   $('#more').hidden = rest.length <= S.shown;
   $('#more').textContent = `Show ${Math.min(20, rest.length - S.shown)} more of ${rest.length - S.shown}`;
@@ -199,8 +202,8 @@ function timeline(d) {
   /* A bar is the whole time a target is well placed, and the bright part is its slot in the suggested run. Bars that overlap stack, and ones that do not share a row. */
   const rows = [], bar = (s, r) => {
     const t = d.targets.find(x => x.id === s.id), from = s.from ?? s.start, to = s.to ?? s.end, l = X(from) / 10, w = X(to) / 10 - l, pc = u => (u - from) / (to - from) * 100;
-    const when = `${s.alt ? 'Also good: ' : ''}${esc(fullName(t))}, well placed ${clock(from)} to ${clock(to)}${s.alt ? '' : `. Suggested ${clock(s.start)} to ${clock(s.end)}`}`;
-    return `<button data-id="${s.id}" class="${s.alt ? 'alt' : ''}" title="${when}${s.turn ? '. Turn the camera first' : ''}" style="--r:${r};left:${l}%;width:calc(${w}% - 3px)" aria-label="${when}">${s.alt ? '' : `<i class="slot" style="left:${pc(s.start)}%;width:${pc(s.end) - pc(s.start)}%"></i>`}${band(t)}<span>${esc(nick(t))}</span></button>`;
+    const when = `${s.alt ? 'Also good: ' : s.prime ? 'Prime target: ' : ''}${esc(fullName(t))}, well placed ${clock(from)} to ${clock(to)}${s.alt ? '' : `. Suggested ${clock(s.start)} to ${clock(s.end)}`}`;
+    return `<button data-id="${s.id}" class="${s.alt ? 'alt' : ''}" title="${when}${s.turn ? '. Turn the camera first' : ''}" style="--r:${r};left:${l}%;width:calc(${w}% - 3px)" aria-label="${when}">${s.alt ? '' : `<i class="slot" style="left:${pc(s.start)}%;width:${pc(s.end) - pc(s.start)}%"></i>`}${band(t)}${s.prime ? `<b class="pt ${nick(t).length > 9 ? 'long' : ''}">${STAR}<em>Prime target</em></b>` : ''}<span>${esc(nick(t))}</span></button>`;
   };
   for (const s of [...d.sequence, ...(d.alternates || []).map(x => ({ ...x, alt: true }))]) {
     const from = s.from ?? s.start, to = s.to ?? s.end, free = l => l.every(x => from >= (x.to ?? x.end) - 60 || to <= (x.from ?? x.start) + 60);
@@ -210,7 +213,7 @@ function timeline(d) {
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
   <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div>${hourly(d)}
   ${seq ? `<div class="tl-seq" data-rows="${rows.length}" style="--n:${rows.length}">${seq}</div>` : ''}${models(d)}
-  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run.' : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
+  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run. The star marks the prime target, tonight\'s best pick.' : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
 function setTime(u, instant) {

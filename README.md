@@ -47,6 +47,7 @@ Under Settings, **Equipment** holds everything you own, saved once: scopes and l
 
 - Each rig carries the filters that fit it, and "No filter" is always one of them. On the Tonight page, turn filters on or off for what you have with you. Nightwatch recommends the best one for each target, and the choice stays until you change it.
 - For a camera lens, set the f-stop you shoot at, and the focal length if it zooms. Cameras a lens cannot reach are not offered.
+- For a DSLR or mirrorless camera, choose its astro mod: stock, astro modified or full spectrum. That sets how much hydrogen red it lets in, which changes hours and scores for red nebulas. You can save a stock and a modified version of the same camera.
 - Narrow filters lose signal on very fast lenses. The hours include a rough estimate of that.
 - Catalog numbers in `app/static/gear.json` are typical published values, so check them. Mono estimates assume time split between filters.
 
@@ -65,7 +66,7 @@ Click a target in the sky, the list or the suggested run to focus it everywhere.
 
 The weather under the timeline lines up with it hour by hour. Click an hour to move the whole page to that time.
 
-Each bar under the hours covers the whole time a target is well placed. The bright part is when to shoot it in the suggested run. Bars with no bright part are the next best targets for the same hours. Bars that overlap are stacked, and ones that do not share a row.
+Each bar under the hours covers the whole time a target is well placed. The bright part is when to shoot it in the suggested run. A star marks the prime target, the best pick of the night, which gets the main slot. Bars with no bright part are the next best targets for the same hours. Bars that overlap are stacked, and ones that do not share a row.
 
 Below it, one line says whether four cloud models agree: HRRR (NOAA, detailed, two days), RDPS (Canada, regional, three days), ECMWF (Europe, global) and GFS (NOAA, global). It lists the clear hours each expects while it is dark. Click it to see them hour by hour. A model that does not reach the end of the night is left out. The verdict and target scores still use Open-Meteo's own pick, which is HRRR for the next two days in the United States.
 

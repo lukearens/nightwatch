@@ -156,6 +156,7 @@ class Camera(Item):
     ha_pass: float = Field(100, ge=1, le=100)
     mono: bool = False
     mount: str = Field("", max_length=10)
+    mod: Literal["", "astro", "full"] = ""      # what was done to a DSLR or mirrorless camera. ha_pass holds the effect.
 
 class Filter(Item):
     bw: float = Field(ge=1, le=100)

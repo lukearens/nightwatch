@@ -442,7 +442,7 @@ def sequence(results, ng, block=None, rotator=False):
         if best: out.append(best)
     by_id = {r["id"]: r for r in ok}
     # "from" and "to" are the whole time it is well placed, which the timeline draws behind its slot
-    return [{"id": i, "start": s, "end": e, "from": max(a, by_id[i]["start"]), "to": min(b, by_id[i]["end"]), "turn": not rotator and turned(by_id[i])} for i, s, e in sorted(out, key=lambda q: q[1])]
+    return [{"id": i, "prime": i == lead["id"], "start": s, "end": e, "from": max(a, by_id[i]["start"]), "to": min(b, by_id[i]["end"]), "turn": not rotator and turned(by_id[i])} for i, s, e in sorted(out, key=lambda q: q[1])]
 
 def events(ng):
     """Sunset, darkness, dawn and Moon crossings, interpolated between samples."""

@@ -246,6 +246,16 @@ def test_neighbors_look_alike_on_the_timeline():
     assert heart["id"] == "ic1805" and soul["end"] - soul["start"] < soul["to"] - soul["from"]
     assert abs(soul["from"] - heart["start"]) <= 3600 and abs(soul["to"] - heart["end"]) <= 3600
 
+def test_astro_mods():
+    """Cameras saved before mods existed still load, and a modified camera needs less time on red nebulas."""
+    cam = {"id": "dslr", "name": "DSLR", "pixel": 6.54, "px_w": 5472, "px_h": 3648, "read_noise": 2.5, "qe": 50, "ha_pass": 25, "mount": "EF"}
+    assert main.Camera(**cam).mod == "" and main.Camera(**cam, mod="full").mod == "full"
+    with pytest.raises(ValueError): main.Camera(**cam, mod="other")
+    def need(ha):
+        k, r = copy.deepcopy(e.DEFAULTS["kit"]), copy.deepcopy(e.DEFAULTS["rigs"][0]); k["cameras"].append({**cam, "mono": False, "ha_pass": ha}); r["camera"] = "dslr"
+        return by(e.evaluate({**e.DEFAULTS, "gear": main.kit.resolve(k, r)}, HOME, date(2026, 12, 24)))["ngc1499"]
+    assert need(95)["ref_hours"]["home"] < need(25)["ref_hours"]["home"] / 2 and need(95)["score"] > need(25)["score"]
+
 def test_wheel_and_rotator():
     on = lambda s: [f["id"] for f in s["gear"]["filters"] if f["on"]]
     assert on(with_extras()) == ["l-ultimate"] and on(with_extras(on=(True, False))) == ["none"] and on(BOTH) == ["none", "l-ultimate"]
@@ -258,6 +268,9 @@ def test_wheel_and_rotator():
     rows = [r("lead", 90, a, mid, 90), r("tilted", 80, mid, b, 35), r("level", 60, mid, b, 90)]
     assert [x["id"] for x in e.sequence(rows, ng)] == ["lead", "level"] and [x["id"] for x in e.sequence(rows, ng, rotator=True)] == ["lead", "tilted"]
     assert [x["turn"] for x in e.sequence(rows[:2], ng)] == [False, True]
+    assert [x["prime"] for x in e.sequence(rows, ng)] == [True, False]
+    early = [r("lead", 90, mid, b, 90), r("before", 60, a, mid, 90)]        # the best pick is not always the first one up
+    assert [(x["id"], x["prime"]) for x in e.sequence(early, ng)] == [("before", False), ("lead", True)]
     turned = with_extras({"id": "caa", "name": "CAA", "role": "rotator"})["gear"]; assert turned["rotator"] and not turned["wheel"]
     f = [(e.framing(t, turned), e.framing(t, BOTH["gear"])) for t in e.TARGETS]
     assert sum(x["angle"] != y["angle"] for x, y in f) > 3 and all(x["fill"] <= y["fill"] * 1.09 for x, y in f if not y["mosaic"])

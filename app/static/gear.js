@@ -3,9 +3,18 @@ let lib; const library = () => lib ??= fetch('gear.json').then(r => { if (!r.ok)
 export const CATS = [['optics', 'Scopes and lenses', 'scope or lens'], ['reducers', 'Reducers and extenders', 'reducer or extender'], ['cameras', 'Cameras', 'camera'], ['filters', 'Filters', 'filter'], ['extras', 'Mounts and accessories', 'mount or accessory']];
 const STOPS = [1.2, 1.4, 1.8, 2, 2.2, 2.5, 2.8, 3.2, 3.5, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 11];
 const MOUNTS = [['', 'Not sure, or it varies'], ['EF', 'Canon EF'], ['RF', 'Canon RF'], ['F', 'Nikon F'], ['Z', 'Nikon Z'], ['E', 'Sony E'], ['astro', 'Astronomy camera thread']];
-const KEYS = { optics: ['kind', 'focal', 'focal_max', 'aperture', 'fstop', 'fstop_max', 'obstruction', 'mount'], reducers: ['factor'], cameras: ['pixel', 'px_w', 'px_h', 'read_noise', 'qe', 'ha_pass', 'mono', 'mount'], filters: ['bw'], extras: ['role'] };
+const KEYS = { optics: ['kind', 'focal', 'focal_max', 'aperture', 'fstop', 'fstop_max', 'obstruction', 'mount'], reducers: ['factor'], cameras: ['pixel', 'px_w', 'px_h', 'read_noise', 'qe', 'ha_pass', 'mono', 'mount', 'mod'], filters: ['bw'], extras: ['role'] };
 /* Bodies each lens mount can reach, with an adapter if the mounts differ */
 const FITS = { EF: ['EF', 'RF', 'E', 'Z', 'astro'], F: ['F', 'Z', 'E', 'RF', 'astro'], RF: ['RF'], Z: ['Z'], E: ['E', 'Z'] };
+/* What can be done to a DSLR or mirrorless camera, and how much Ha it then lets in. Catalog versions get the mod in their name, so a stock and a modified one can both be saved. */
+const MODS = [['', 'Stock, not modified', 0], ['astro', 'Astro modified', 95], ['full', 'Full spectrum', 100]], modName = m => MODS.find(x => x[0] === m)[1].toLowerCase();
+const bare = n => n.replace(/, (astro modified|full spectrum)$/, ''), listed = (L, c) => L.cameras.find(x => x.name === bare(c.name));
+const moddable = (L, c) => !!c && !c.mono && !!c.mount && c.mount !== 'astro' && !(listed(L, c)?.ha_pass >= 90);
+const modOf = c => c.mod || (c.ha_pass >= 90 ? 'astro' : '');
+const modded = (L, c, m) => ({ ...c, mod: m, ha_pass: m ? MODS.find(x => x[0] === m)[2] : listed(L, c)?.ha_pass ?? 25, name: listed(L, c) ? bare(c.name) + (m ? `, ${modName(m)}` : '') : c.name });
+const nextMod = (own, name) => !own.some(x => x.name === name) ? '' : own.some(x => x.name === `${name}, ${modName('astro')}`) ? 'full' : 'astro';
+const modLabel = own => x => own.some(y => y.name === x.name) ? `${x.name}, another version` : x.name;
+const UVIR = 'Full spectrum cameras also see infrared, which can soften the stars. Use a UV/IR cut filter when you shoot without another filter, above all with camera lenses.';
 const r1 = x => +x.toFixed(1), byId = (l, id) => l.find(x => x.id === id);
 const fits = (o, c) => !o || !c || o.kind !== 'lens' || !o.mount || !c.mount || (FITS[o.mount] || []).includes(c.mount);
 const widest = (o, f) => { const a = o.fstop, b = o.fstop_max || a, hi = o.focal_max || o.focal; return a === b || hi === o.focal ? a : a * (b / a) ** (Math.log(f / o.focal) / Math.log(hi / o.focal)); };
@@ -30,23 +39,24 @@ const spec = { optics: o => o.kind === 'lens' ? `${o.focal_max ? `${o.focal} to 
 const uses = (cat, id, rigs) => rigs.filter(r => cat === 'optics' ? r.optic === id : cat === 'cameras' ? r.camera === id : cat === 'reducers' ? r.reducer === id : cat === 'filters' ? r.filters.some(f => f.id === id) : r.extras.includes(id));
 const CLOSE = '<div class="grab"></div><button class="close" aria-label="Close"><svg viewBox="0 0 18 18"><path d="M3 3l12 12M15 3L3 15"/></svg></button>';
 const guarded = (toast, st) => () => { if (!st.dirty || Date.now() - st.warned < 5000) return true; st.warned = Date.now(); toast('Not saved yet. Close again to discard'); return false; };
-const groups = (esc, list, val, off = () => '') => [...new Set(list.map(x => x.group))].map(k => `<optgroup label="${esc(k)}">${list.filter(x => x.group === k).map(x => `<option value="${esc(val(x))}" ${off(x) ? 'disabled' : ''}>${esc(x.name)}${off(x)}</option>`).join('')}</optgroup>`).join('');
+const groups = (esc, list, val, off = () => '', label = x => x.name) => [...new Set(list.map(x => x.group))].map(k => `<optgroup label="${esc(k)}">${list.filter(x => x.group === k).map(x => `<option value="${esc(val(x))}" ${off(x) ? 'disabled' : ''}>${esc(label(x))}${off(x)}</option>`).join('')}</optgroup>`).join('');
 
 /* A rig: pick from what you own, or straight from the catalog, which adds it to your equipment on save */
 export async function rigSheet(ctx, rig) {
   const { $, $$, esc, api, toast, sheet } = ctx;
   let all, L; try { [all, L] = await Promise.all([api('api/settings'), library()]); } catch (e) { return toast(e.message); }
-  const kit = all.kit, isNew = !rig?.id, st = { dirty: false, warned: 0 }; let named = !!rig;
+  const kit = all.kit, isNew = !rig?.id, st = { dirty: false, warned: 0, mod: '' }; let named = !!rig;
   const g = structuredClone(rig || { name: '', optic: '', camera: '', reducer: null, focal: null, fstop: null, filters: [{ id: 'none', sub: 120, on: true }], extras: [], gust_limit: 35, notes: '' });
-  const get = (cat, id) => !id ? null : id.startsWith('+') ? L[cat].find(x => x.name === id.slice(1)) : byId(kit[cat], id);
-  const pick = (cat, cur, off = () => '', skip = []) => { const own = kit[cat].filter(x => !skip.includes(x.id)), have = kit[cat].map(x => x.name), rest = L[cat].filter(x => !have.includes(x.name) && !skip.includes('+' + x.name));
-    return `${own.length ? `<optgroup label="Your equipment">${own.map(x => `<option value="${x.id}" ${off(x) ? 'disabled' : ''}>${esc(x.name)}${off(x)}</option>`).join('')}</optgroup>` : ''}${groups(esc, rest, x => '+' + x.name, off)}`; };
+  const get = (cat, id) => !id ? null : !id.startsWith('+') ? byId(kit[cat], id) : cat === 'cameras' && st.mod ? modded(L, L.cameras.find(x => x.name === id.slice(1)), st.mod) : L[cat].find(x => x.name === id.slice(1));
+  const pick = (cat, cur, off = () => '', skip = []) => { const own = kit[cat].filter(x => !skip.includes(x.id)), have = kit[cat].map(x => x.name), rest = L[cat].filter(x => (!have.includes(x.name) || cat === 'cameras' && moddable(L, x)) && !skip.includes('+' + x.name));
+    return `${own.length ? `<optgroup label="Your equipment">${own.map(x => `<option value="${x.id}" ${off(x) ? 'disabled' : ''}>${esc(x.name)}${off(x)}</option>`).join('')}</optgroup>` : ''}${groups(esc, rest, x => '+' + x.name, off, modLabel(kit[cat]))}`; };
   ctx.showSheet(isNew ? 'rig:new' : `rig:${rig.id}`, () => {
     sheet.innerHTML = `${CLOSE}<form class="body site-form" novalidate><h2 id="sheet-title">${isNew ? 'Build a rig' : esc(rig.name)}</h2><p class="sub">Anything you pick from the catalog is added to your equipment.</p>
     <label class="field">Scope or lens<select name="optic"></select></label>
     <div class="two" id="lensrow"><label class="field" id="zoomf">Focal length, mm<input name="focal" type="number" step="any" inputmode="decimal"></label><label class="field">F-stop you shoot at<select name="fstop"></select></label></div>
     <label class="field" id="redf">Reducer or extender<select name="reducer"></select></label>
     <label class="field">Camera<select name="camera"></select></label>
+    <label class="field" id="modf">Astro mod<select name="mod">${MODS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><p class="note" id="modn"></p>
     <div class="rigview" id="rigview"></div><div id="hints"></div>
     <h3>Filters for this rig</h3><div id="rf"></div><select id="addf" aria-label="Add a filter"></select>
     <h3>Mount and accessories</h3><div class="chips" id="rx"></div><select id="addx" aria-label="Add a mount or accessory"></select><p class="note" id="plan"></p>
@@ -61,6 +71,8 @@ export async function rigSheet(ctx, rig) {
     const o = get('optics', g.optic), c = get('cameras', g.camera), red = get('reducers', g.reducer), lens = o?.kind === 'lens', first = '<option value="" disabled>Choose one</option>';
     el('optic').innerHTML = first + pick('optics', g.optic); el('optic').value = g.optic;
     el('camera').innerHTML = first + pick('cameras', g.camera, x => fits(o, x) ? '' : nofit); el('camera').value = g.camera;
+    const can = moddable(L, c), fresh = g.camera.startsWith('+'); $('#modf', sheet).hidden = !can || !fresh; el('mod').value = st.mod;
+    $('#modn', sheet).textContent = !can ? '' : fresh ? 'Stock cameras block most of the red light from hydrogen nebulas.' : `Saved as ${modName(modOf(c))}. You can change that on the camera under Equipment.`; $('#modn', sheet).hidden = !can;
     el('reducer').innerHTML = `<option value="">None</option>${pick('reducers', g.reducer)}`; el('reducer').value = g.reducer || '';
     $('#redf', sheet).hidden = lens; $('#lensrow', sheet).hidden = !lens;
     if (lens) { const F = Math.min(Math.max(g.focal || o.focal, o.focal), o.focal_max || o.focal), w = r1(widest(o, F)), l = [w, ...STOPS.filter(s => s > w + .05)]; if (g.fstop && !l.includes(g.fstop)) g.fstop > w ? l.push(g.fstop) : g.fstop = null;
@@ -70,6 +82,7 @@ export async function rigSheet(ctx, rig) {
     if (!fits(o, c)) h.push(`This lens cannot focus on the ${esc(c.name)}. Pick another camera.`);
     else if (lens && c && o.mount && c.mount && o.mount !== c.mount) { h.push(`Needs ${o.mount === "Z" ? "a" : "an"} ${o.mount} to ${c.mount === 'astro' ? 'astronomy camera' : c.mount} adapter.`); if (c.mount === 'astro' && o.mount === 'EF' && g.fstop > widest(o, g.focal || o.focal) + .05) h.push(`Set f/${g.fstop} on a Canon body first, hold the preview button, and take the lens off. Check that the blades stayed closed.`); }
     if (n) for (const x of g.filters) { const y = x.id !== 'none' && get('filters', x.id), t = y ? through(n.r, y.bw) : 1; if (t < .75) h.push(`At f/${r1(n.r)}, the ${esc(y.name)} passes roughly ${Math.round(t * 100)}% of the nebula light it should. Hours include this.`); }
+    if (c?.mod === 'full') h.push(UVIR);
     $('#hints', sheet).innerHTML = h.map(x => `<p class="hint">${x}</p>`).join('');
     $('#rf', sheet).innerHTML = g.filters.map((x, i) => `<div class="fline"><b>${x.id === 'none' ? 'No filter' : esc(get('filters', x.id).name)}</b><label><input data-sub="${i}" type="number" step="any" inputmode="decimal" value="${x.sub}" aria-label="Sub length in seconds"> s subs</label>${x.id === 'none' ? '<span></span>' : `<button type="button" data-rmf="${i}" aria-label="Remove ${esc(get('filters', x.id).name)}">Remove</button>`}</div>`).join('');
     $('#addf', sheet).innerHTML = `<option value="">Add a filter</option>${pick('filters', '', () => '', g.filters.map(x => x.id))}`; $('#addf', sheet).hidden = g.filters.length >= 8;
@@ -85,7 +98,8 @@ export async function rigSheet(ctx, rig) {
   const change = () => { st.dirty = true; draw(); };
   f.addEventListener('input', e => { st.dirty = true; if (e.target.name === 'name') named = !!e.target.value; });
   el('optic').onchange = e => { g.optic = e.target.value; g.focal = g.fstop = null; if (get('optics', g.optic).kind === 'lens') g.reducer = null; change(); };
-  el('camera').onchange = e => { g.camera = e.target.value; change(); };
+  el('camera').onchange = e => { g.camera = e.target.value; st.mod = g.camera.startsWith('+') ? nextMod(kit.cameras, g.camera.slice(1)) : ''; change(); };
+  el('mod').onchange = e => { st.mod = e.target.value; change(); };
   el('reducer').onchange = e => { g.reducer = e.target.value || null; change(); };
   el('focal').onchange = e => { g.focal = +e.target.value || null; e.target.blur(); const o = get('optics', g.optic); if (g.focal) g.focal = Math.min(Math.max(g.focal, o.focal), o.focal_max); change(); };
   el('fstop').onchange = e => { g.fstop = +e.target.value; change(); };
@@ -103,7 +117,7 @@ export async function rigSheet(ctx, rig) {
     b.disabled = true;
     try {
       const now = await api('api/settings'), k = now.kit, out = structuredClone(g);
-      const own = (cat, id) => { if (!id?.startsWith('+')) return id; const had = k[cat].find(x => x.name === id.slice(1)); if (had) return had.id; const { group, ...x } = L[cat].find(y => y.name === id.slice(1)), nid = slug(x.name, k[cat].map(y => y.id)); k[cat].push({ id: nid, ...x }); return nid; };
+      const own = (cat, id) => { if (!id?.startsWith('+')) return id; const { group, ...x } = get(cat, id), had = k[cat].find(y => y.name === x.name); if (had) return had.id; const nid = slug(x.name, k[cat].map(y => y.id)); k[cat].push({ id: nid, ...x }); return nid; };
       out.optic = own('optics', g.optic); out.camera = own('cameras', g.camera); out.reducer = own('reducers', g.reducer) || null; out.extras = g.extras.map(x => own('extras', x)); out.filters = g.filters.map(x => ({ ...x, id: own('filters', x.id) }));
       if (isNew) { out.id = slug(g.name, now.rigs.map(x => x.id)); await put({ ...now, rigs: [...now.rigs, out], active_rig: out.id }, `${g.name} added`); }
       else { const live = byId(now.rigs, g.id); for (const x of out.filters) { const y = live?.filters.find(z => z.id === x.id); if (y) x.on = y.on; } if (st.wheel && !live?.extras.some(x => byId(k.extras, x)?.role === 'wheel')) for (const x of out.filters) x.on = true; if (!out.filters.some(x => x.on)) out.filters[0].on = true; await put({ ...now, rigs: now.rigs.map(x => x.id === g.id ? out : x) }, 'Rig saved'); }
@@ -122,33 +136,35 @@ export async function itemSheet(ctx, cat, item) {
   const { $, esc, api, toast, sheet } = ctx, what = CATS.find(c => c[0] === cat)[2];
   let all, L; try { [all, L] = await Promise.all([api('api/settings'), library()]); } catch (e) { return toast(e.message); }
   const st = { dirty: false, warned: 0 }, have = all.kit[cat].map(x => x.name), used = item ? uses(cat, item.id, all.rigs) : [];
-  const blank = { optics: { kind: 'scope', obstruction: 0, mount: '' }, reducers: {}, cameras: { qe: 80, ha_pass: 100, mono: false, mount: 'astro' }, filters: {}, extras: { role: '' } }[cat];
-  let v = { name: '', ...blank, ...structuredClone(item || {}) };
+  const blank = { optics: { kind: 'scope', obstruction: 0, mount: '' }, reducers: {}, cameras: { qe: 80, ha_pass: 100, mono: false, mount: 'astro', mod: '' }, filters: {}, extras: { role: '' } }[cat];
+  let v = { name: '', ...blank, ...structuredClone(item || {}) }; const can = () => cat === 'cameras' && moddable(L, v); if (can()) v.mod = modOf(v);
   const N = (l, k, ph = '') => `<label class="field">${l}<input name="${k}" type="number" step="any" inputmode="decimal" value="${v[k] ?? ''}" placeholder="${ph}"></label>`;
   const S = (l, k, o) => `<label class="field">${l}<select name="${k}">${o.map(([a, b]) => `<option value="${a}" ${String(v[k] ?? '') === String(a) ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
   const fields = () => ({
     optics: () => S('Type', 'kind', [['scope', 'Telescope'], ['lens', 'Camera lens']]) + (v.kind === 'lens' ? `<div class="two">${N('Focal length, mm', 'focal')}${N('Long end, if it zooms', 'focal_max', 'none')}${N('Widest f-stop', 'fstop')}${N('Widest at the long end', 'fstop_max', 'same')}</div>${S('Lens mount', 'mount', MOUNTS.slice(0, 6))}` : `<div class="two">${N('Aperture, mm', 'aperture')}${N('Focal length, mm', 'focal')}${N('Center blocked, % of width', 'obstruction')}</div>`),
     reducers: () => N('Multiplies focal length by', 'factor', '0.75'),
-    cameras: () => `<div class="two">${N('Pixel size, µm', 'pixel')}${N('Pixels wide', 'px_w')}${N('Pixels high', 'px_h')}${N('Read noise, e', 'read_noise')}${N('Peak QE, %', 'qe')}${N('Ha it lets in, %', 'ha_pass')}${S('Sensor', 'mono', [['false', 'Color'], ['true', 'Mono']])}${S('Mount', 'mount', MOUNTS)}</div><p class="note">An unmodified DSLR or mirrorless camera lets in about 25% of Ha. A modified or astronomy camera is close to 100%.</p>`,
+    cameras: () => `${can() ? S('Astro mod', 'mod', MODS) : ''}${can() && v.mod === 'full' ? `<p class="hint" style="margin:0 0 16px">${UVIR}</p>` : ''}<div class="two">${N('Pixel size, µm', 'pixel')}${N('Pixels wide', 'px_w')}${N('Pixels high', 'px_h')}${N('Read noise, e', 'read_noise')}${N('Peak QE, %', 'qe')}${N('Ha it lets in, %', 'ha_pass')}${S('Sensor', 'mono', [['false', 'Color'], ['true', 'Mono']])}${S('Mount', 'mount', MOUNTS)}</div><p class="note">An unmodified DSLR or mirrorless camera lets in about 25% of Ha. A modified or astronomy camera is close to 100%. These are typical figures, so type in a better one if you have it.</p>`,
     filters: () => N('Width of each band, nm', 'bw') + '<p class="note">Use this for nebula filters. Shooting without one is always an option on every rig.</p>', extras: () => S('What it does', 'role', [['', 'Nothing that changes the plan'], ['wheel', 'Filter wheel'], ['rotator', 'Camera rotator']])
   })[cat]();
-  const rest = L[cat].filter(x => !have.includes(x.name));
+  const rest = L[cat].filter(x => !have.includes(x.name) || cat === 'cameras' && moddable(L, x));
   ctx.showSheet(`item:${cat}:${item?.id || 'new'}`, () => {
     sheet.innerHTML = `${CLOSE}<form class="body site-form" novalidate><h2 id="sheet-title">${item ? esc(item.name) : `Add a ${what}`}</h2><p class="sub">${item ? used.length ? `Used in ${esc(used.map(r => r.name).join(', '))}. Changes apply there too.` : 'Not used in a rig yet.' : 'Pick from the catalog or enter your own.'}</p>
-    ${item ? '' : `<label class="field">Catalog<select id="cat"><option value="">Enter my own</option>${groups(esc, rest, x => x.name)}</select></label>`}
+    ${item ? '' : `<label class="field">Catalog<select id="cat"><option value="">Enter my own</option>${groups(esc, rest, x => x.name, undefined, modLabel(all.kit[cat]))}</select></label>`}
     <label class="field">Name<input name="name" maxlength="60" value="${esc(v.name)}"></label><div id="spec">${fields()}</div>
     <div class="savebar"><button class="btn main">${item ? 'Save' : 'Add to equipment'}</button></div>${item ? '<div class="acts"><button type="button" class="btn" id="rm">Delete</button></div>' : ''}</form>`;
   }, guarded(toast, st));
   const f = $('form', sheet), box = $('#spec', sheet);
   const read = () => { v.name = f.elements.name.value.trim(); for (const k of KEYS[cat]) { const e = f.elements[k]; if (!e) continue; v[k] = k === 'mono' ? e.value === 'true' : e.tagName === 'SELECT' ? e.value : e.value.trim() === '' ? null : +e.value; } };
   const redraw = () => { box.innerHTML = fields(); }; f.addEventListener('input', () => { st.dirty = true; });
-  box.addEventListener('change', e => { if (e.target.name === 'kind') { read(); redraw(); } });
-  if (!item) $('#cat', sheet).onchange = e => { const x = L[cat].find(y => y.name === e.target.value); st.dirty = true; const { group, ...y } = x || { name: '' }; v = { ...blank, ...y }; f.elements.name.value = v.name; redraw(); };
+  box.addEventListener('change', e => { const n = e.target.name; if (!['kind', 'mod', 'mount', 'mono'].includes(n) || cat === 'optics' && n === 'mount') return;
+    read(); if (n === 'mod') { v = modded(L, v, v.mod); f.elements.name.value = v.name; } else if (can()) v.mod = modOf(v); redraw(); if (n !== 'kind') f.elements[n]?.focus(); });
+  if (!item) $('#cat', sheet).onchange = e => { const x = L[cat].find(y => y.name === e.target.value); st.dirty = true; const { group, ...y } = x || { name: '' }; v = { ...blank, ...y }; if (can()) v = modded(L, v, nextMod(all.kit.cameras, v.name)); f.elements.name.value = v.name; redraw(); };
   const put = async (items, msg) => { try { const now = await api('api/settings'); await api('api/settings', 'PUT', { ...now, kit: { ...now.kit, [cat]: items(now.kit[cat]) } }); st.dirty = false; await ctx.saved(msg); } catch (e) { toast(e.message); } };
   f.onsubmit = async e => {
     e.preventDefault(); const b = $('.savebar .btn', sheet); if (b.disabled) return; read(); if (!v.name) { f.elements.name.focus(); return toast('Give it a name'); }
     const must = { optics: v.kind === 'lens' ? ['focal', 'fstop'] : ['focal', 'aperture'], reducers: ['factor'], cameras: ['pixel', 'px_w', 'px_h', 'read_noise', 'qe', 'ha_pass'], filters: ['bw'], extras: [] }[cat].find(k => v[k] == null || !isFinite(v[k])); if (must) { f.elements[must].focus(); return toast('Fill in the missing number'); }
     if (cat === 'optics') { if (v.focal_max && v.focal_max <= v.focal) v.focal_max = null; if (v.kind === 'lens') v.aperture = null; else v.fstop = v.fstop_max = v.focal_max = null; v.obstruction ??= 0; }
+    if (cat === 'cameras') { if (!can()) v.mod = ''; if (!item && have.includes(v.name)) { f.elements.name.focus(); return toast('You already have a camera with that name'); } }
     b.disabled = true; await put(l => item ? l.map(x => x.id === item.id ? { ...v, id: item.id } : x) : [...l, { ...v, id: slug(v.name, l.map(x => x.id)) }], item ? 'Saved' : `${v.name} added`); b.disabled = false;
   };
   if (item) $('#rm', sheet).onclick = e => {
