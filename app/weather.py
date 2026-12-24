@@ -8,7 +8,7 @@ import httpx
 log = logging.getLogger("nightwatch.weather")
 FIELDS = {"cloud_cover": "cloud", "cloud_cover_low": "low", "cloud_cover_mid": "mid", "cloud_cover_high": "high",
           "temperature_2m": "temp", "dew_point_2m": "dew", "wind_speed_10m": "wind", "wind_gusts_10m": "gust",
-          "precipitation_probability": "precip", "relative_humidity_2m": "rh"}
+          "precipitation_probability": "precip", "relative_humidity_2m": "rh", "weather_code": "code"}
 TTL = 3600
 _locks: dict[str, asyncio.Lock] = {}
 
@@ -46,7 +46,7 @@ def backup_hours(js):
             k = h * 3600 / (b[0] - a[0])
             t, cloud, temp, dew, wind, hum = (x + (y - x) * k for x, y in zip(a, b))
             out.append({"t": int(t), "cloud": round(cloud), "low": None, "mid": None, "high": None, "temp": round(temp, 1),
-                        "dew": round(dew, 1), "wind": round(wind), "gust": None, "precip": None, "rh": round(hum)})
+                        "dew": round(dew, 1), "wind": round(wind), "gust": None, "precip": None, "rh": round(hum), "code": None})
     return out
 
 async def get(site, data_dir: Path, client: httpx.AsyncClient, force=False):

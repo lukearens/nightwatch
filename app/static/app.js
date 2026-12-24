@@ -42,6 +42,31 @@ function stand(t, W, Hh) {
 const pic = (t, v, W, Hh) => `<div class="ph">${stand(t, W, Hh)}</div><img alt="" loading="lazy" decoding="async" src="api/img/${t.id}?view=${v}">`;
 function wirePics(root) { $$('.pic img, .frame img', root).forEach(i => { const ok = () => i.naturalWidth && i.classList.add('in'); i.complete ? ok() : i.addEventListener('load', ok); i.addEventListener('error', () => i.remove()); }); }
 
+/* Weather drawings. The forecast's own code decides rain, snow, fog and storms; cloud cover decides the rest. */
+const WX = { clear: 'Clear', partly: 'Partly cloudy', cloudy: 'Overcast', fog: 'Fog', rain: 'Rain', snow: 'Snow', storm: 'Thunderstorm' };
+function wxKind(h) {
+  const c = h.code;
+  if (c >= 95) return 'storm';
+  if (c >= 71 && c <= 77 || c === 85 || c === 86) return 'snow';
+  if (c >= 51) return 'rain';
+  if (c === 45 || c === 48) return 'fog';
+  if (c == null && h.precip >= 50) return h.temp <= 0 ? 'snow' : 'rain';
+  return h.cloud <= 20 ? 'clear' : h.cloud <= 70 ? 'partly' : 'cloudy';
+}
+function wxSVG(k, label = '') {
+  const moon = '<path class="w-moon" d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/>';
+  const cloud = y => `<path class="w-cloud" transform="translate(0 ${y})" d="M7 17.5a4.2 4.2 0 0 1-.4-8.4 5.6 5.6 0 0 1 10.7-.9A4.7 4.7 0 0 1 17 17.5Z"/>`;
+  const art = {
+    clear: moon, cloudy: cloud(0),
+    partly: `<g transform="translate(8.5 0) scale(.62)">${moon}</g><g transform="translate(-.5 5.5) scale(.86)">${cloud(0)}</g>`,
+    fog: `${cloud(-3.5)}<path class="w-fog" d="M4 17.5h16M7 21h10"/>`,
+    rain: `${cloud(-3.5)}<path class="w-rain" d="m8.5 17-1.2 4M12.6 17l-1.2 4M16.7 17l-1.2 4"/>`,
+    snow: `${cloud(-3.5)}<path class="w-snow" d="M8 17.5v.01M12 17.5v.01M16 17.5v.01M10 21v.01M14 21v.01"/>`,
+    storm: `${cloud(-3.5)}<path class="w-bolt" d="m13 12.5-3.5 5h2.7L11 22l4.5-6h-2.8l1.3-3.5Z"/>`,
+  }[k];
+  return `<svg class="wx" viewBox="0 0 24 24" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${art}</svg>`;
+}
+
 /* Tonight */
 const span = () => [S.data.events.sunset ?? S.data.t0 + 6 * 3600, S.data.events.sunrise ?? S.data.t0 + 18 * 3600];
 function verdictText(d) {
@@ -91,10 +116,15 @@ function timeline(d) {
   const cl = w.map(h => { const x = X(h.t - 1800), v = h.cloud / 100; return v < .05 ? '' : `<rect x="${x + 1}" y="0" width="${3600 / (b - a) * 1000 - 2}" height="${v * 54}" fill="#b9c6d6" opacity="${.14 + v * .4}"/>`; }).join('');
   let hours = ''; const h0 = Math.ceil(a / 3600) * 3600, step = innerWidth < 940 ? 3 : 2;
   for (let t = h0, i = 0; t < b; t += 3600 * step) { const x = X(t) / 10; if (x > 3 && x < 97) hours += `<span style="left:${x}%">${hr(t)}</span>`; }
+  const wx = w.map(h => {
+    const x = X(h.t) / 10; if (x < 2 || x > 98) return '';
+    const full = (h.t - h0) % (3600 * step) === 0 && x > 3 && x < 97;
+    return `<div data-t="${h.t}" style="left:${x}%">${wxSVG(wxKind(h))}${full ? `<b>${F(h.temp).slice(0, -1)}</b><small class="${h.gust > d.gear.gust_limit ? 'gusty' : ''}">${mph(h.wind)}</small>` : ''}</div>`;
+  }).join('');
   const seq = d.sequence.map(s => { const t = d.targets.find(x => x.id === s.id), l = X(s.start) / 10; return `<button data-id="${s.id}" title="${esc(t.name)}, ${clock(s.start)} to ${clock(s.end)}" style="left:${l}%;width:calc(${X(s.end) / 10 - l}% - 2px)">${esc(t.name)}</button>`; }).join('');
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
-  <input type="range" id="scrub" min="${a}" max="${b}" step="60" aria-label="Time of night"><div class="tl-head"></div><div class="tl-hours num">${hours}</div>
-  ${seq ? `<div class="tl-seq">${seq}</div><p class="tl-cap">Suggested run for the night. Gold line is the Moon's height${w.length ? ', gray bars are cloud' : ''}.</p>` : ''}`;
+  <input type="range" id="scrub" min="${Math.floor(a)}" max="${Math.ceil(b)}" step="60" title="" aria-label="Time of night"><div class="tl-head"></div><div class="tl-hours num">${hours}</div>${wx ? `<div class="tl-wx num" aria-hidden="true">${wx}</div>` : ''}
+  ${seq ? `<div class="tl-seq">${seq}</div><p class="tl-cap">Suggested run for the night. Gold line is the Moon's height${w.length ? ', gray bars are cloud, red wind means gusts over your limit' : ''}.</p>` : ''}`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
 function setTime(u, instant) {
@@ -104,7 +134,10 @@ function setTime(u, instant) {
   const near = (l, gap) => l.length ? l.reduce((m, h) => Math.abs(h.t - u) < Math.abs(m.t - u) ? h : m) : null;
   const h = near(S.data.weather.hours), k = near(S.data.weather.sky), sun = S.data.track.sun[Math.round((u - S.data.track.unix[0]) / 1800)];
   const phase = sun < -18 ? 'Fully dark' : sun < -12 ? 'Nearly dark' : 'Twilight', see = k?.seeing ? `, ${k.seeing <= 3 ? 'good' : k.seeing <= 5 ? 'average' : 'poor'} seeing` : '', tr = k?.transparency ? `, ${k.transparency <= 3 ? 'good' : k.transparency <= 5 ? 'average' : 'poor'} transparency` : '';
-  $('.cond').innerHTML = h ? `${h.cloud}% cloud, ${F(h.temp)}, wind ${mph(h.wind)}<br>${phase}${see}${tr}` : phase;
+  const kind = h && wxKind(h), now = $('.now-wx');
+  if (now.dataset.k !== (kind || '')) { now.dataset.k = kind || ''; now.innerHTML = kind ? wxSVG(kind, WX[kind]) : ''; }
+  $$('.tl-wx > div').forEach(x => x.classList.toggle('on', !!h && +x.dataset.t === h.t));
+  $('.cond').innerHTML = h ? `${/fog|rain|snow|storm/.test(kind) ? WX[kind] + ', ' : ''}${h.cloud}% cloud, ${F(h.temp)}, wind ${mph(h.wind)}<br>${phase}${see}${tr}` : phase;
   S.dome?.setTime(u, instant);
 }
 let playing = 0;
@@ -121,7 +154,7 @@ function renderTonight() {
   const next = e.moonrise && e.moonrise > e.sunset && e.moonrise < e.sunrise ? `rises ${hr(e.moonrise)}` : e.moonset && e.moonset > e.sunset && e.moonset < e.sunrise ? `sets ${hr(e.moonset)}` : e.illum > .5 ? 'up all night' : 'stays down';
   play(false); S.dome?.destroy(); S.dome = null;
   view.innerHTML = `<div class="tonight"><section class="stage" aria-label="Sky tonight"><div class="dome"><canvas role="img" aria-label="Map of the sky overhead showing suggested targets. The same targets are in the list."></canvas></div>
-   <div class="clock"><button class="play" aria-label="Play the night">${PLAY}</button><time class="num"></time><div class="cond num"></div></div><div class="timeline">${timeline(d)}</div></section>
+   <div class="clock"><button class="play" aria-label="Play the night">${PLAY}</button><time class="num"></time><div class="now"><div class="now-wx"></div><div class="cond num"></div></div></div><div class="timeline">${timeline(d)}</div></section>
    <section class="side"><div class="verdict"><h1><i class="state ${d.verdict.status}"></i>${esc(d.verdict.title)}</h1><p>${esc(verdictText(d))}</p>
    <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>Clear</dt><dd>${d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl></div>
    <div class="rest"><div id="hero"></div><div class="filters"><div class="seg" id="ff" role="group" aria-label="Filter in use">${[['any', 'Any'], ['dual', d.gear.dual_name], ['none', 'No filter']].map(([v, l]) => `<button data-v="${v}" aria-pressed="${S.filter === v}">${esc(l)}</button>`).join('')}</div>
