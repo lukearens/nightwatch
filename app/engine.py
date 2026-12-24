@@ -564,6 +564,8 @@ def sequence(results, ng, block=None, rotator=False, picks=()):
     return [{"id": i, "prime": i == top, "pick": i in picks, "near": i in near, "start": s, "end": e, "from": min(s, max(a, rows[i]["start"])),
              "to": max(e, min(b, rows[i]["end"])), "turn": not rotator and k > 0 and turned(rows[i], rows[out[k - 1][0]])} for k, (i, s, e) in enumerate(out)]
 
+POLAR_SUN = -7       # Sun height when a camera can usually find enough stars to polar align. A rule of thumb, not a measurement
+
 def events(ng):
     """Sunset, darkness, dawn and Moon crossings, interpolated between samples."""
     x, out = ng["unix"], {}
@@ -573,7 +575,7 @@ def events(ng):
             if (s[i] < 0 <= s[i + 1]) if rising else (s[i] >= 0 > s[i + 1]):
                 return float(x[i] + (x[i + 1] - x[i]) * -s[i] / (s[i + 1] - s[i]))
         return None
-    for name, lvl, up in (("sunset", -0.83, False), ("sunrise", -0.83, True), ("dark_start", -18, False), ("dark_end", -18, True)):
+    for name, lvl, up in (("sunset", -0.83, False), ("sunrise", -0.83, True), ("polar_align", POLAR_SUN, False), ("dark_start", -18, False), ("dark_end", -18, True)):
         out[name] = cross(ng["sun"], lvl, up)
     out["moonrise"] = cross(ng["moon_alt"], -0.83, True)
     out["moonset"] = cross(ng["moon_alt"], -0.83, False)

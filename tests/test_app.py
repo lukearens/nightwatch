@@ -81,6 +81,7 @@ def hours(a, b, cloud, **k):
 
 def test_verdicts():
     ev = e.events(e.site_night(HOME, date(2027, 1, 7))); a, b = ev["dark_start"], ev["dark_end"]
+    assert 20 * 60 < ev["polar_align"] - ev["sunset"] < 50 * 60 and ev["polar_align"] < a - 3000        # after sunset, well before full dark
     v = lambda *x, **k: weather.verdict({"hours": hours(a, b, *x, **k)}, ev, 35)["status"]
     assert v(lambda t: 0) == "go" and v(lambda t: 100) == "no" and v(lambda t: 0, gust=60) == "no"
     assert v(lambda t: 0 if t < a + 3 * 3600 else 100) == "maybe"
