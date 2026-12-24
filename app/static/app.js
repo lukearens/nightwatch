@@ -79,12 +79,13 @@ function matches() {
 }
 const rowHTML = (t, i) => `<button class="row in" style="--i:${Math.min(i, 14)}" data-id="${t.id}"><div class="pic">${pic(t, 'thumb', 60, 60)}</div>
  <div><h3>${esc(t.name)}</h3><div class="meta num">${band(t)}<span>${needs(t)}${t.ref && t.ref !== t.name ? ', ' + esc(t.ref) : ''}</span></div><div class="why">${esc(t.why.join(', ') || kindName(t.kind))}</div></div>
- ${spark(t, S.data)}<div class="score num" title="Score out of 100">${Math.round(t.score)}</div></button>`;
+ ${spark(t, S.data)}<div class="score num" title="Score out of 100" aria-label="Score ${Math.round(t.score)} out of 100">${Math.round(t.score)}</div></button>`;
+const listHead = () => { const [a, b] = span(), near = t => Math.round(t / 3600) * 3600; return `<div class="lhead num"><span>The white part of each line is when to shoot</span><div><b>Height<em> in sky</em></b><span><i>${hr(near(a))}</i><i>${hr(near(b))}</i></span></div><b class="sc">Score</b></div>`; };
 function renderList() {
   const all = matches(), box = $('#list'), plain = !S.q && all.length;
   const hero = plain ? all[0] : null, rest = hero ? all.slice(1) : all;
   $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap"><h2>${esc(hero.name)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p></div></button>` : '';
-  box.innerHTML = rest.slice(0, S.shown).map(rowHTML).join('') || (hero ? '' : `<p class="empty">${S.mine && !S.data.targets.some(t => t.flag === 'favorite') ? 'Your list is empty. Add targets from the Targets page.' : 'Nothing matches. Clear the search or pick a different filter.'}</p>`);
+  box.innerHTML = (rest.length ? listHead() : '') + rest.slice(0, S.shown).map(rowHTML).join('') || (hero ? '' : `<p class="empty">${S.mine && !S.data.targets.some(t => t.flag === 'favorite') ? 'Your list is empty. Add targets from the Targets page.' : 'Nothing matches. Clear the search or pick a different filter.'}</p>`);
   $('#more').hidden = rest.length <= S.shown;
   $('#more').textContent = `Show ${Math.min(20, rest.length - S.shown)} more of ${rest.length - S.shown}`;
   wirePics($('.rest'));
