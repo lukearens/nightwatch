@@ -61,10 +61,10 @@ svg{display:block}
 .timeline input:focus-visible~.tl-head{outline:2px solid var(--star);outline-offset:3px}
 .tl-hours{position:relative;height:18px;margin-top:6px;color:var(--faint);font-size:12px}
 .tl-hours span{position:absolute;transform:translateX(-50%);white-space:nowrap}
-.tl-seq{position:relative;height:calc(var(--n,1)*29px - 3px);margin-top:5px}.stage:has([data-rows="2"]){--seq:29px}.stage:has([data-rows="3"]){--seq:58px}
-.tl-seq button{position:absolute;top:calc(var(--r,0)*29px);height:26px;margin-left:1.5px;display:flex;align-items:center;gap:7px;border-radius:6px;background:#22304a;padding:0 9px;font-size:12.5px;font-weight:600;overflow:hidden;container-type:inline-size;transition:background .2s}
+.tl-seq{position:relative;height:calc(var(--n,1)*29px - 3px);margin-top:5px}.stage:has([data-rows="2"]){--seq:29px}.stage:has([data-rows="3"]){--seq:58px}.stage:has([data-rows="4"]){--seq:87px}.stage:has([data-rows="5"]){--seq:116px}.stage:has([data-rows="6"]){--seq:145px}
+.tl-seq button{position:absolute;top:calc(var(--r,0)*29px);height:26px;margin-left:1.5px;display:flex;align-items:center;gap:7px;border-radius:6px;background:#121a27;padding:0 9px;font-size:12.5px;font-weight:600;overflow:hidden;isolation:isolate;container-type:inline-size;transition:background .2s}
 .tl-seq span:last-child{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}@container(max-width:84px) and (min-width:32px){.tl-seq .band{display:none}}@container(max-width:31.9px){.tl-seq .band{position:absolute;left:50%;transform:translateX(-50%)}.tl-seq span:last-child{display:none}}
-.tl-seq .alt{background:#121a27;color:var(--dim)}.tl-seq .alt .band{opacity:.75}.tl-seq button:hover{background:#2c3d5c;color:var(--text)}
+.tl-seq .slot{position:absolute;top:0;bottom:0;border-radius:6px;background:#2c4068;z-index:-1}.tl-seq .alt{color:var(--dim)}.tl-seq .alt .band{opacity:.75}.tl-seq button:hover{background:#1c2739;color:var(--text)}
 .tl-cap{color:var(--faint);font-size:12.5px;margin-top:6px}
 
 .side{min-width:0;padding-top:4px}

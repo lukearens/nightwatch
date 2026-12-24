@@ -65,7 +65,7 @@ Click a target in the sky, the list or the suggested run to focus it everywhere.
 
 The weather under the timeline lines up with it hour by hour. Click an hour to move the whole page to that time.
 
-The bright bars are a suggested run for the night. Dimmer bars below are the next best targets for the same hours, stacked where they overlap.
+Each bar under the hours covers the whole time a target is well placed. The bright part is when to shoot it in the suggested run. Bars with no bright part are the next best targets for the same hours. Bars that overlap are stacked, and ones that do not share a row.
 
 Below it, one line says whether four cloud models agree: HRRR (NOAA, detailed, two days), RDPS (Canada, regional, three days), ECMWF (Europe, global) and GFS (NOAA, global). It lists the clear hours each expects while it is dark. Click it to see them hour by hour. A model that does not reach the end of the night is left out. The verdict and target scores still use Open-Meteo's own pick, which is HRRR for the next two days in the United States.
 

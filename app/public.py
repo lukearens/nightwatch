@@ -17,7 +17,7 @@ def tonight(settings, site, day, wx):
     def at(u, step=HALF):
         if not u: return None
         d = datetime.fromtimestamp(round(u / step) * step, tz)
-        return d.strftime("%-I:%M %p" if d.minute else "%-I %p")
+        return f"{d.hour % 12 or 12}" + (f":{d:%M}" if d.minute else "") + f" {d:%p}"
     F = lambda c: None if c is None else round(c * 9 / 5 + 32)
     mph = lambda k: None if k is None else round(k * .6214)
     a, b = ev["dark_start"], ev["dark_end"]
@@ -28,7 +28,7 @@ def tonight(settings, site, day, wx):
     picks = [r for r in engine.evaluate(s, site, day, wx) if r["fits_filter"] and r["score"] > 0 and r["hours"] >= 1][:LIMIT]
     block = v.get("block")
     return {
-        "night": day.strftime("%A, %B %-d"), "status": v["status"], "title": v["title"],
+        "night": f"{day:%A, %B} {day.day}", "status": v["status"], "title": v["title"],
         "clear": half(v.get("clear_hours")), "cloud": v.get("cloud"), "stretch_cloud": v.get("block_cloud"),
         "stretch": [at(t, 3600) for t in block] if block and v["longest"] >= 1 else None,
         "notes": [say[n["k"]](n["v"]) for n in v["notes"] if isinstance(n, dict)],

@@ -196,16 +196,21 @@ function timeline(d) {
   let stops = ''; for (let i = 0; i <= 24; i++) { const t = a + (b - a) * i / 24, j = Math.min(tr.sun.length - 1, Math.max(0, Math.round((t - tr.unix[0]) / 1800))); stops += `<stop offset="${i / 24}" stop-color="${col(tr.sun[j])}"/>`; }
   const mp = tr.unix.map((t, i) => [X(t), 54 - Math.max(0, tr.moon[i]) / 90 * 50]).filter(p => p[0] > -60 && p[0] < 1060);
   const cl = w.map(h => { const x = X(h.t - 1800), v = h.cloud / 100; return v < .05 ? '' : `<rect x="${x + 1}" y="0" width="${3600 / (b - a) * 1000 - 2}" height="${v * 54}" fill="#b9c6d6" opacity="${.14 + v * .4}"/>`; }).join('');
-  /* The suggested run goes on top. Runners up take the first row where they fit, three rows at most. */
-  const rows = [[]], bar = (s, r) => { const t = d.targets.find(x => x.id === s.id), l = X(s.start) / 10, when = `${esc(fullName(t))}, ${clock(s.start)} to ${clock(s.end)}`; return `<button data-id="${s.id}" class="${s.alt ? 'alt' : ''}" title="${s.alt ? 'Also good: ' : ''}${when}${s.turn ? '. Turn the camera first' : ''}" style="--r:${r};left:${l}%;width:calc(${X(s.end) / 10 - l}% - 3px)" aria-label="${s.alt ? 'Also good: ' : ''}${when}">${band(t)}<span>${esc(nick(t))}</span></button>`; };
+  /* A bar is the whole time a target is well placed, and the bright part is its slot in the suggested run. Bars that overlap stack, and ones that do not share a row. */
+  const rows = [], bar = (s, r) => {
+    const t = d.targets.find(x => x.id === s.id), from = s.from ?? s.start, to = s.to ?? s.end, l = X(from) / 10, w = X(to) / 10 - l, pc = u => (u - from) / (to - from) * 100;
+    const when = `${s.alt ? 'Also good: ' : ''}${esc(fullName(t))}, well placed ${clock(from)} to ${clock(to)}${s.alt ? '' : `. Suggested ${clock(s.start)} to ${clock(s.end)}`}`;
+    return `<button data-id="${s.id}" class="${s.alt ? 'alt' : ''}" title="${when}${s.turn ? '. Turn the camera first' : ''}" style="--r:${r};left:${l}%;width:calc(${w}% - 3px)" aria-label="${when}">${s.alt ? '' : `<i class="slot" style="left:${pc(s.start)}%;width:${pc(s.end) - pc(s.start)}%"></i>`}${band(t)}<span>${esc(nick(t))}</span></button>`;
+  };
   for (const s of [...d.sequence, ...(d.alternates || []).map(x => ({ ...x, alt: true }))]) {
-    let r = rows.findIndex(l => l.every(x => s.start >= x.end - 60 || s.end <= x.start + 60)); if (r < 0) { if (rows.length === 3) continue; r = rows.push([]) - 1; } rows[r].push(s);
+    const from = s.from ?? s.start, to = s.to ?? s.end, free = l => l.every(x => from >= (x.to ?? x.end) - 60 || to <= (x.from ?? x.start) + 60);
+    let r = rows.findIndex(free); if (r < 0) r = rows.push([]) - 1; rows[r].push(s);
   }
   const seq = rows.map((l, r) => l.map(s => bar(s, r)).join('')).join('');
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
   <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div>${hourly(d)}
   ${seq ? `<div class="tl-seq" data-rows="${rows.length}" style="--n:${rows.length}">${seq}</div>` : ''}${models(d)}
-  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon${seq ? `, named bars a suggested run${seq.includes('class="alt"') ? ', dimmer bars other good targets' : ''}` : ''}.${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
+  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run.' : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
 function setTime(u, instant) {

@@ -95,6 +95,7 @@ def test_forecast_steers_the_plan():
     alt = e.alternates(res, ng, seq, block); assert 1 <= len(alt) <= 3 and not {x["id"] for x in alt} & {x["id"] for x in seq}
     assert all(x["end"] - x["start"] >= 5400 and x["start"] >= block[0] - 1800 for x in alt)
     assert seq and all(s["start"] >= block[0] - 1800 for s in seq)
+    assert all(block[0] - 1800 <= s["from"] <= s["start"] < s["end"] <= s["to"] for s in seq)
 
 METEO = {"hourly": {"time": [1798070400 + 3600 * i for i in range(48)], **{k: [10] * 48 for k in weather.FIELDS}}}
 SEVEN = {"init": "2026122312", "dataseries": [{"timepoint": 3, "seeing": 4, "transparency": -9999}]}
@@ -235,6 +236,15 @@ def test_best_filter_and_toggles():
     assert not off["ic1805"]["fits_filter"] and off["m42"]["fits_filter"] and off["m101"]["fits_filter"]
     assert all(r["fits_filter"] for r in both.values()) and all(r["fits_filter"] for r in run(NONE))
     three = by(run(NONE, ULT, ("x", 7, 300, True)))["ic1805"]; assert three["filter"] == "L-Ultimate" and len(three["filters"]) == 3
+
+def test_neighbors_look_alike_on_the_timeline():
+    """Heart and Soul are side by side, so their whole windows match even when one only gets a short slot."""
+    d = date(2026, 12, 24); ng = e.site_night(HOME, d); res = by(e.evaluate(BOTH, HOME, d))
+    pick = lambda i, score: {**res[i], "score": score, "fits_filter": True, "flag": None}
+    rows = [pick("m42", 90), pick("ic1848", 80), pick("ic1805", 70)]; seq = e.sequence(rows, ng)
+    soul = next(x for x in seq if x["id"] == "ic1848"); heart = e.alternates(rows, ng, seq)[0]
+    assert heart["id"] == "ic1805" and soul["end"] - soul["start"] < soul["to"] - soul["from"]
+    assert abs(soul["from"] - heart["start"]) <= 3600 and abs(soul["to"] - heart["end"]) <= 3600
 
 def test_wheel_and_rotator():
     on = lambda s: [f["id"] for f in s["gear"]["filters"] if f["on"]]
