@@ -38,7 +38,7 @@ export function targetsPage(ctx) {
     <select id="tkind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([k, l]) => `<option value="${k}" ${st.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <select id="tsort" aria-label="Sort by">${[['score', 'Best tonight'], ['season', 'Next in season'], ['easy', 'Fewest hours'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${st.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <input type="search" id="tq" placeholder="Name or number" aria-label="Search targets" value="${esc(st.q)}"></div><div id="tlist"></div></div>`;
-  const summary = () => { const m = mine(), n = m.filter(x => x.s.now).length; $('#tsum').textContent = m.length ? `${m.length} on your list, ${n} well placed now at ${data.site.name}.` : 'Tap the plus on anything you want to shoot. Your list is then sorted by season for you.'; };
+  const summary = () => { if (!$('#tsum')) return; const m = mine(), n = m.filter(x => x.s.now).length; $('#tsum').textContent = m.length ? `${m.length} on your list, ${n} well placed now at ${data.site.name}.` : 'Tap the plus on anything you want to shoot. Your list is then sorted by season for you.'; };
   const draw = () => {
     const q = st.q.trim().toLowerCase().replace(/\s+/g, ''), fit = l => l.filter(({ t, s, v }) => inSeason(s, v, st.season, data.site.lat < 0) && (!st.kind || KINDS[st.kind].test(t.kind)) && (!q || (t.ref + t.name + ctx.kindName(t.kind)).toLowerCase().replace(/\s+/g, '').includes(q))).sort(by[st.sort]);
     $$('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === st.mode)); summary();
@@ -56,7 +56,7 @@ export function targetsPage(ctx) {
     const b = e.target.closest('[data-pick]'); if (!b || b.disabled) return; const { t } = all.find(x => x.t.id === b.dataset.pick), on = t.flag !== 'favorite';
     b.disabled = true; b.setAttribute('aria-pressed', on);
     /* In My list a removed row stays put, so a slip can be undone with a second tap */
-    try { await ctx.flag(t, on ? 'favorite' : null); summary(); toast(on ? 'Added to your list' : 'Removed from your list'); if (st.mode === 'mine') b.closest('.trow').style.opacity = on ? 1 : .45; }
+    try { await ctx.flag(t, on ? 'favorite' : null); summary(); toast(on ? 'Added to your list' : 'Removed from your list'); if (st.mode === 'mine' && b.isConnected) b.closest('.trow').style.opacity = on ? 1 : .45; }
     catch (x) { b.setAttribute('aria-pressed', !on); toast(x.message); } b.disabled = false;
   };
   $$('[data-mode]').forEach(b => b.onclick = () => { st.mode = b.dataset.mode; store.set('tmode', st.mode); draw(); });

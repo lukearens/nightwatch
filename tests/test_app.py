@@ -282,6 +282,17 @@ def test_captured_time(client, images):
     (images / "Autorun/Light/M 31/a2.fit").unlink()
     assert rescan(client)[0]["m31"]["subs"] == 2                                          # culled subs were still captured
 
+def test_saving_during_a_slow_scan(client, images, monkeypatch):
+    import threading, time
+    for i in range(12): fits(images / f"{i}.fit", EXPTIME=60.0, IMAGETYP="Light", OBJECT="M31", DATE_OBS=f"2026-10-10T02:{i:02}:00")
+    real = main.library.describe
+    monkeypatch.setattr(main.library, "describe", lambda *a: (time.sleep(.1), real(*a))[1])
+    t = threading.Thread(target=rescan, args=(client,)); t.start(); time.sleep(.4); a = time.time()
+    assert client.put("/api/target/m42/flag", json={"flag": "favorite"}, headers=W).status_code == 200
+    assert t.is_alive() and time.time() - a < .4; t.join()
+    client.put("/api/target/m42/flag", json={"flag": None}, headers=W)
+    assert rescan(client)[0]["m31"]["subs"] == 12
+
 def test_applied_time(client, images):
     fits(images / "M31/r1.fit", EXPTIME=300.0, IMAGETYP="Light", OBJECT="M31", DATE_OBS="2026-10-10T02:00:00")
     fits(images / "M31/result_7200s.fit", EXPTIME=300.0, STACKCNT=24, LIVETIME=7200.0, OBJECT="M31", IMAGETYP="Light")

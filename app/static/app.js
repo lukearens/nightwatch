@@ -11,7 +11,11 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const S = { data: null, site: store.get('site'), kind: '', q: '', gems: false, mine: false, shown: 14, dome: null, tab: '' };
 
 async function api(path, method = 'GET', body) {
-  const r = await fetch(path, { method, headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-nightwatch': '1' }, body: body ? JSON.stringify(body) : undefined });
+  /* Everything but adding a log entry is safe to send twice, so one hiccup gets a quiet second try */
+  const send = () => fetch(path, { method, headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-nightwatch': '1' }, body: body ? JSON.stringify(body) : undefined }), again = method !== 'POST'; let r;
+  try { r = await send(); } catch (e) { r = null; }
+  if (again && (!r || r.status >= 500)) { await new Promise(f => setTimeout(f, 800)); try { r = await send(); } catch (e) { r = null; } }
+  if (!r) throw new Error('Could not reach Nightwatch. Try again');
   if (!r.ok) {
     let d; try { d = (await r.json()).detail } catch {}
     const e = new Error(Array.isArray(d) ? d.map(x => `${x.loc.slice(1).join(' ')}: ${x.msg}`).join('. ') : d || `Server answered ${r.status}`); e.status = r.status; throw e;

@@ -133,6 +133,19 @@ def mounted(root):
     try: return any(not SKIP_DIRS.match(e.name) for e in os.scandir(root))
     except OSError: return False
 
+def _store(c, found):
+    """Write a batch in one quick step. Files are read beforehand, so a slow disk never blocks other saves."""
+    with c:
+        for rel, size, mtime, kind, r in found:
+            c.execute("DELETE FROM stacks WHERE path=?", (rel,))
+            if kind == "frame":
+                c.execute("""INSERT INTO frames VALUES(:key,:object,:taken,:exp,:filter,:camera,:ra,:dec,:path) ON CONFLICT(key) DO UPDATE SET
+                    object=CASE WHEN object='' THEN excluded.object ELSE object END, filter=CASE WHEN filter='' THEN excluded.filter ELSE filter END,
+                    ra=COALESCE(ra,excluded.ra), dec=COALESCE(dec,excluded.dec)""", r)
+            elif kind == "stack":
+                c.execute("INSERT INTO stacks VALUES(:path,:object,:seconds,:subs,:filter,:ra,:dec,:mtime)", {**r, "mtime": mtime})
+            c.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (rel, size, mtime))
+
 def scan(root, connect, names=()):
     if state["scanning"]: return
     state.update(scanning=True, seen=0, error=None)
@@ -141,7 +154,7 @@ def scan(root, connect, names=()):
         c = connect()
         try:
             known = {r[0]: (r[1], r[2]) for r in c.execute("SELECT path,size,mtime FROM files")}
-            now, pending = time.time(), 0
+            now, found = time.time(), []
             for folder, dirs, files in os.walk(root):
                 dirs[:] = sorted(d for d in dirs if not SKIP_DIRS.match(d))
                 for name in files:
@@ -156,21 +169,14 @@ def scan(root, connect, names=()):
                     try: kind, r = describe(path, rel, names)
                     except PermissionError: state["error"] = "Some files could not be opened. Check folder permissions."; continue
                     except (OSError, ValueError, ET.ParseError, struct.error) as e: log.info("skipped %s: %s", rel, e); kind = None
-                    c.execute("DELETE FROM stacks WHERE path=?", (rel,))
-                    if kind == "frame":
-                        c.execute("""INSERT INTO frames VALUES(:key,:object,:taken,:exp,:filter,:camera,:ra,:dec,:path) ON CONFLICT(key) DO UPDATE SET
-                            object=CASE WHEN object='' THEN excluded.object ELSE object END, filter=CASE WHEN filter='' THEN excluded.filter ELSE filter END,
-                            ra=COALESCE(ra,excluded.ra), dec=COALESCE(dec,excluded.dec)""", r)
-                    elif kind == "stack":
-                        c.execute("INSERT INTO stacks VALUES(:path,:object,:seconds,:subs,:filter,:ra,:dec,:mtime)", {**r, "mtime": st.st_mtime})
-                    c.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (rel, st.st_size, st.st_mtime))
-                    pending += 1
-                    if pending % 200 == 0: c.commit()
+                    found.append((rel, st.st_size, st.st_mtime, kind, r if kind else None))
+                    if len(found) >= 100: _store(c, found); found = []
+            _store(c, found)
             # A replaced master should not linger. Raw subs stay counted even after they are deleted.
-            for (p,) in c.execute("SELECT path FROM stacks").fetchall():
-                if not (Path(root) / p).exists():
+            gone = [p for (p,) in c.execute("SELECT path FROM stacks").fetchall() if not (Path(root) / p).exists()]
+            with c:
+                for p in gone:
                     c.execute("DELETE FROM stacks WHERE path=?", (p,)); c.execute("DELETE FROM files WHERE path=?", (p,))
-            c.commit()
             state["last"] = time.time()
         finally: c.close()
     except Exception as e:
