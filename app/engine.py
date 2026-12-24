@@ -16,7 +16,7 @@ import astropy.units as u
 from astropy.coordinates import AltAz, EarthLocation, get_body
 from astropy.time import Time
 from astropy.utils import iers
-from . import kit
+from . import kit, weather
 
 iers.conf.auto_download = False
 iers.conf.auto_max_age = None
@@ -296,6 +296,8 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
     visible = alt >= horizon_alt(site, az)
     sep, glare = separation(ng), moon_glare(ng)
     clear = weather_weight(ng, wx)
+    spans = weather.clear_spans(wx, events(ng), gear["gust_limit"])      # the same clear hours the summary counts
+    ts = ng["unix"]
     # Let the forecast steer the ranking unless the whole night is a washout
     steer = clear is not None and float((clear * (ng["sun"] < -14)).sum() * dt) >= 1.5
     later = altaz(*_precess(RA, DEC, ng["jyear"]), ng["lst"] + 29.6, site["lat"])[0] >= site["min_alt"]
@@ -355,7 +357,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
         moon_up = use & (ng["moon_alt"] > 0)
         results.append({
             **t, "score": round(float(min(score, 100)), 1), "hours": round(hours, 1),
-            "clear_hours": round(float((use * clear).sum() * dt), 1) if clear is not None else None,
+            "clear_hours": round(weather.overlap([(ts[p], ts[q] + STEP_MIN * 60) for p, q in _runs(visible[i])], spans), 1) if clear is not None else None,
             "need": round(need, 1) if need else None, "progress": round(frac, 3),
             "filter": filt["name"], "filter_id": filt["id"], "fits_filter": fits[i], "dual": d,
             "filters": [{"id": o[2]["id"], "need": round(float(o[8].sum() * dt) / o[0], 1) if o[0] > 1e-4 else None, "ref": round(-o[1], 1)} for o in options],

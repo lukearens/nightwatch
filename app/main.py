@@ -11,7 +11,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from . import engine, kit, library, weather
+from . import access, engine, kit, library, public, weather
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -440,7 +440,7 @@ def del_photo(tid: str):
 def own_photo(tid: str, view: Literal["thumb", "frame"] = "thumb"):
     path = DATA / "photos" / f"{tid}_{view}.jpg"
     if tid not in engine.BY_ID or not path.exists(): raise HTTPException(404, "No photo yet")
-    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=2592000"})
 
 @app.get("/api/img/{tid}")
 async def image(tid: str, view: Literal["thumb", "frame"] = "thumb"):
@@ -510,4 +510,19 @@ def set_applied(tid: str, body: Applied):
 @app.get("/api/health")
 def health(): return {"ok": True}
 
+PUBLIC = {"key": None, "at": 0.0, "body": None}
+PUBLIC_LOCK = asyncio.Lock()
+
+@app.get("/api/public/tonight")
+async def public_tonight():
+    """The limited view. Kept for a few minutes so visitors cannot keep the NAS busy."""
+    async with PUBLIC_LOCK:
+        s = load_settings(); st = pick_site(s, None); d = engine.night_of(datetime.now(timezone.utc), st["tz"])
+        key = (d, json.dumps(s, sort_keys=True, default=str))
+        if PUBLIC["key"] != key or time.monotonic() - PUBLIC["at"] > 600:
+            wx = await weather.get(st, DATA, app.state.http)
+            PUBLIC.update(body=await asyncio.to_thread(public.tonight, s, st, d, wx), key=key, at=time.monotonic())
+    return PUBLIC["body"]
+
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+app.add_middleware(access.Gate, static=STATIC)      # added last, so it runs before everything else

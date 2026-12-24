@@ -9,7 +9,17 @@ Suggests what to photograph tonight from your gear, sky, Moon, horizon and forec
 4. Open `http://NAS-ADDRESS:8474`.
 5. In your reverse proxy, add a host that points to `http://localhost:8474`. HTTPS is needed for offline use, "Use my location" and copying coordinates.
 
-There is no login. Keep it on your LAN or VPN, or put access control in front of it. Everything you enter lives in `data/`, so back that folder up.
+There is no login. Devices on your home network get the full app, and everyone else gets a page with tonight's conditions and a few suggested targets. See Home and outside below. Everything you enter lives in `data/`, so back that folder up.
+
+## Home and outside
+The server decides for every request, and anything unclear gets the limited page.
+
+- `HOME_SUBNET` in `compose.yaml` says who is home. `auto` uses the subnet the NAS is on. Or list it, like `192.168.1.0/24`. `NOT_HOME` lists addresses in it that never count. The router, the NAS itself and Docker's own addresses are always left out, since outside traffic can seem to come from them.
+- The container must use `network_mode: host`. With mapped ports, Docker can hide who is connecting, and then everyone gets the limited page.
+- DSM's reverse proxy has to send `X-Real-IP` and `X-Forwarded-For` with the address it saw. Check with `sudo grep -rh -A 30 "server_name YOUR-ADDRESS" /etc/nginx/ | grep -i "x-real-ip\|x-forwarded-for"`. You want `$remote_addr` and `$proxy_add_x_forwarded_for`. If `X-Real-IP` is missing, add a custom header with that name and the value `$remote_addr` to the proxy entry.
+- Do not forward port 8474 on your router. Only the reverse proxy should face the internet.
+- To use the public address at home with the full app, your local DNS must point it at the NAS. Open `/api/access` at that address: it says `home` or `outside`, and which address it saw.
+- `sudo docker logs nightwatch 2>&1 | grep access` shows the home network it found and who got which view.
 
 To update, replace the files (keep `data/`), then in Container Manager choose the project, Action, Build.
 

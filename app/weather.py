@@ -114,6 +114,20 @@ async def get(site, data_dir: Path, client: httpx.AsyncClient, force=False):
         path.write_text(json.dumps(out))
         return out
 
+def cloudy(h): return h["cloud"] > CLEAR or (h["precip"] or 0) >= 30
+def gusty(h, limit): return (h["gust"] or 0) > limit
+
+def overlap(spans, others):
+    """Hours that two lists of time spans share."""
+    return sum(max(0, min(b, d) - max(a, c)) for a, b in spans for c, d in others) / 3600
+
+def clear_spans(wx, ev, gust_limit):
+    """Clear, calm time in full darkness, as spans. Every count of clear hours in the app comes from this."""
+    a, b = ev.get("dark_start"), ev.get("dark_end")
+    if not a or not b: return []
+    return [(max(a, h["t"] - 1800), min(b, h["t"] + 1800)) for h in (wx or {}).get("hours", [])
+            if a - 1800 < h["t"] < b + 1800 and not cloudy(h) and not gusty(h, gust_limit)]
+
 def verdict(wx, ev, gust_limit):
     """Judge the dark window. Returns status, headline and the facts behind it."""
     a, b = ev.get("dark_start"), ev.get("dark_end")
@@ -124,9 +138,7 @@ def verdict(wx, ev, gust_limit):
         return {"status": "unknown", "title": "No forecast available", "notes": ["Rankings assume clear sky"]}
     n = len(hrs)
     span = (b - a) / 3600
-    bad = lambda h: h["cloud"] > CLEAR or (h["precip"] or 0) >= 30
-    gusty = lambda h: (h["gust"] or 0) > gust_limit
-    good = [not bad(h) and not gusty(h) for h in hrs]
+    good = [not cloudy(h) and not gusty(h, gust_limit) for h in hrs]
     best = run = start = 0; block = None
     for i, g in enumerate(good + [False]):
         if g:
@@ -135,19 +147,21 @@ def verdict(wx, ev, gust_limit):
         else:
             if run > best: best, block = run, (hrs[start]["t"], hrs[start + run - 1]["t"])
             run = 0
-    clear = sum(good) / n * span
-    longest = best / n * span
+    spans = clear_spans(wx, ev, gust_limit)
+    clear = overlap(spans, [(a, b)])
+    longest = overlap(spans, [(block[0] - 1800, block[1] + 1800)]) if block else 0
+    inside = [h["cloud"] for h in hrs if block and block[0] <= h["t"] <= block[1]]
     notes = []
     gust = max(h["gust"] or 0 for h in hrs)
-    if any(gusty(h) for h in hrs): notes.append({"k": "gust", "v": gust})
+    if any(gusty(h, gust_limit) for h in hrs): notes.append({"k": "gust", "v": gust})
     temps = [h["temp"] for h in hrs if h["temp"] is not None]
     spread = [h["temp"] - h["dew"] for h in hrs if h["temp"] is not None and h["dew"] is not None]
     if spread and min(spread) < 2.5: notes.append({"k": "dew", "v": min(spread)})
     if temps and min(temps) < -15: notes.append({"k": "cold", "v": min(temps)})
     if longest >= 4: st, title = "go", "Worth setting up"
     elif longest >= 2: st, title = "maybe", "A short window"
-    elif sum(not bad(h) for h in hrs) / n * span >= 3: st, title = "no", "Clear, but too windy"
+    elif sum(not cloudy(h) for h in hrs) / n * span >= 3: st, title = "no", "Clear, but too windy"
     else: st, title = "no", "Stay in tonight"
     return {"status": st, "title": title, "clear_hours": round(clear, 1), "longest": round(longest, 1),
-            "block": block, "cloud": round(sum(h["cloud"] for h in hrs) / n), "gust": gust,
+            "block": block, "block_cloud": round(sum(inside) / len(inside)) if inside else None, "cloud": round(sum(h["cloud"] for h in hrs) / n), "gust": gust,
             "temp_min": min(temps) if temps else None, "notes": notes}

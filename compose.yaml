@@ -4,8 +4,12 @@ services:
     image: nightwatch:latest
     container_name: nightwatch
     restart: unless-stopped
-    ports:
-      - "8474:8000"
+    # Uses the NAS's own network, so the app can tell who is really connecting. Do not add "ports" back.
+    network_mode: host
+    environment:
+      PORT: "8474"
+      # Who gets the full app. "auto" finds the subnet the NAS is on. Or list it, like 192.168.1.0/24
+      HOME_SUBNET: auto
     volumes:
       - ./data:/data
       # Your astrophotography folder, read only. Change the part before the first colon.

@@ -13,6 +13,7 @@ A self-hosted web app that suggests astrophotography targets for tonight. One us
 ## Layout
 - `app/main.py`: FastAPI routes, settings, log, sky image proxy. Changes need the header `x-nightwatch: 1`.
 - `app/engine.py`: night geometry, sky brightness, exposure estimates, scoring.
+- `app/access.py`: decides who is home, and shuts everything else. `app/public.py`: the outside view, shown by `public.html`.
 - `app/kit.py`: equipment library and rigs. `resolve()` turns a rig into the numbers the engine uses.
 - `app/weather.py`: Open-Meteo forecast, 7Timer for seeing, transparency and backup.
 - `app/library.py`: reads FITS and XISF headers in the read-only image folder to total exposure time.
@@ -29,7 +30,7 @@ python -m pytest
 ```
 
 ```bash
-python -m uvicorn app.main:app --reload --port 8474
+python tools/dev.py
 ```
 
 That creates a local `data` folder, which git ignores. Set `DATA_DIR` or `IMAGES_DIR` to use other folders.
@@ -59,7 +60,8 @@ Logs: `sudo docker logs --tail 200 nightwatch`. Rebuilding clears them.
 - Database writes must stay short. Reading files inside a transaction once made saves fail.
 - Open-Meteo limits requests by address, so shared cloud machines can get refused while the NAS is fine.
 - Many catalog numbers for gear and target brightness are typical values or estimates, not measurements.
-- The app has no login. Keep it on the home network or a VPN.
+- The app has no login and is public through DSM's reverse proxy. `app/access.py` wraps the whole app and lets only a short list through from outside the home subnet. New routes are shut from outside by default, and `tests/test_access.py` checks every route. Never widen the list, trust a new header or turn on uvicorn's proxy headers without asking.
+- `app/public.py` builds the outside answer from rounded facts. Never add locations, site names, gear, times to the minute or log data to it.
 
 ## Ideas, not started
 - Astrospheric for seeing and transparency. Its paid plan includes API access, and the key must be stored only on the NAS.

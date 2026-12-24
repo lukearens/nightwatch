@@ -19,7 +19,7 @@ async function api(path, method = 'GET', body) {
   if (again && (!r || r.status >= 500)) { await new Promise(f => setTimeout(f, 800)); try { r = await send(); } catch (e) { r = null; } }
   if (!r) throw new Error('Could not reach Nightwatch. Try again');
   if (!r.ok) {
-    let d; try { d = (await r.json()).detail } catch {}
+    let d; try { const j = await r.json(); if (j.outside) location.reload(); d = j.detail } catch {}
     const e = new Error(Array.isArray(d) ? d.map(x => `${x.loc.slice(1).join(' ')}: ${x.msg}`).join('. ') : d || `Server answered ${r.status}`); e.status = r.status; throw e;
   }
   return r.json();
@@ -70,7 +70,7 @@ function verdictText(d) {
   if (v.status === 'unknown') b.push('The forecast could not be loaded, so rankings assume a clear sky.');
   else if (v.status === 'none') b.push('The Sun never gets far enough down tonight.');
   else {
-    b.push(v.block && v.longest >= 1 ? `Best clear stretch runs ${hr(v.block[0])} to ${hr(v.block[1])}, with ${v.cloud}% average cloud after dark.` : `Cloud averages ${v.cloud}% after dark.`);
+    b.push(v.block && v.longest >= 1 ? `Best clear stretch runs ${hr(v.block[0])} to ${hr(v.block[1])}, averaging ${v.block_cloud}% cloud.${Math.abs(v.cloud - v.block_cloud) >= 5 ? ` The whole night, dusk to dawn, averages ${v.cloud}%.` : ''}` : `Cloud averages ${v.cloud}% over the whole night.`);
     for (const n of v.notes) b.push(n.k === 'gust' ? `Gusts reach ${mph(n.v)}.` : n.k === 'dew' ? 'Dew or frost is likely, so run the heater.' : `It drops to ${F(n.v)}, so expect stiff cables.`);
   }
   if (d.weather.source === '7Timer') b.push('This is the coarser backup forecast, without gusts.');

@@ -1,6 +1,7 @@
 import copy, json, os, tempfile
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
 os.environ["IMAGES_DIR"] = tempfile.mkdtemp()
+os.environ["HOME_SUBNET"] = "192.168.1.0/24"
 from datetime import date, datetime, timezone
 import httpx, numpy as np, pytest
 from fastapi.testclient import TestClient
@@ -151,7 +152,7 @@ def client(monkeypatch):
         return httpx.Response(200, content=b"\xff\xd8jpeg")
     real = httpx.AsyncClient
     monkeypatch.setattr(main.httpx, "AsyncClient", lambda **k: real(transport=httpx.MockTransport(handler)))
-    with TestClient(main.app) as c: c.calls = calls; yield c
+    with TestClient(main.app, client=("192.168.1.50", 1)) as c: c.calls = calls; yield c
 
 def test_api(client):
     d = client.get("/api/tonight?day=2026-12-23").json()
