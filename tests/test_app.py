@@ -35,6 +35,16 @@ def test_moon_and_site_effects():
     assert r["home"] > 8 * r["dark"]
     assert dark["m33"]["need"] < new["m33"]["need"]
 
+def test_bright_moon_lowers_broadband():
+    near = lambda day, site=HOME: by(e.evaluate(e.DEFAULTS, site, day))
+    full, new = near(date(2026, 12, 23)), near(date(2027, 1, 7))
+    drop = lambda k: full[k]["score"] / new[k]["score"]
+    assert drop("m81") < .55 and drop("m42") > .8 and drop("m81") < drop("ngc869") < 1
+    assert full["m81"]["moon_glow"] > .8 and "bright Moon hurts broadband" in full["m81"]["why"]
+    assert full["m42"]["moon_glow"] == 0 == new["m81"]["moon_glow"]
+    # A half Moon that sets or rises partway through only counts for the time it is up
+    assert near(date(2026, 12, 30))["m81"]["score"] > .9 * new["m81"]["score"]
+
 def test_night_rollover():
     f = lambda h, d=23: e.night_of(datetime(2026, 12, d, h, tzinfo=timezone.utc), "America/Chicago")
     assert f(16) == date(2026, 12, 23)      # 10 am looks ahead to tonight

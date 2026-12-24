@@ -271,6 +271,15 @@ def weather_weight(ng, wx):
     cloud = np.interp(ng["unix"], ts, [x["cloud"] for x in h])
     return np.clip(1 - cloud / 100, 0, 1)
 
+def moon_glare(ng):
+    """How much the Moon spoils broadband at each moment, 0 to 1. Nothing below 35% lit, full strength from 90%."""
+    lit, high = np.clip((ng["illum"] - .35) / .55, 0, 1), np.clip(ng["moon_alt"] / 20, 0, 1)
+    return lit * high
+
+# Share of the score lost under a full Moon without a narrow filter. Signal math alone misses gradients and washed
+# out color, above all in a city where the sky is bright anyway. Star clusters cope better.
+MOON_COST, MOON_COST_CLUSTER = .45, .25
+
 def evaluate(settings, site, day, wx=None, logged=None, flags=None):
     logged, flags = logged or {}, flags or {}
     gear = settings["gear"]
@@ -280,7 +289,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
     lit, unlit = sky_parts(site, ng), sky_parts(site, ng, moon=False)
     passes = [(f, *target_rates(gear, f, lit, alt), target_rates(gear, f, unlit, alt)[0]) for f in gear["filters"]]
     visible = alt >= horizon_alt(site, az)
-    sep = separation(ng)
+    sep, glare = separation(ng), moon_glare(ng)
     clear = weather_weight(ng, wx)
     # Let the forecast steer the ranking unless the whole night is a washout
     steer = clear is not None and float((clear * (ng["sun"] < -14)).sum() * dt) >= 1.5
@@ -319,6 +328,9 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
         s_frac = float((rate * use * clear).sum() * dt) if steer else frac
         score = 92 * fr["score"] ** 0.6 * min(1, s_frac) ** 0.35 * (1 if t["show"] else 0.86) * (0.85 if "cluster" in t["kind"] else 1)
         score *= min(1, s_hours / 4) ** 0.4 * moon_eff ** 0.32 * site_eff ** 0.12
+        weight = use * clear if steer else use
+        glow = float((weight * glare).sum() / weight.sum()) if weight.sum() > 0 and not filt["bw"] else 0.0
+        score *= 1 - (MOON_COST_CLUSTER if "cluster" in t["kind"] or t["kind"] == "globular" else MOON_COST) * glow
         score *= {"closing": 1.08, "rising": 0.93, "steady": 1}[season]
         if flag == "favorite": score *= 1.1
         if flag == "done": score *= 0.35
@@ -335,7 +347,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
             "filter": filt["name"], "filter_id": filt["id"], "dual": d,
             "filters": [{"id": o[2]["id"], "need": round(float(o[8].sum() * dt) / o[0], 1) if o[0] > 1e-4 else None, "ref": round(-o[1], 1)} for o in options],
             "need_ha": _need(rha[i], use), "need_o3": _need(ro3[i], use) if t["o3"] >= 0.12 * t["ha"] else None,
-            "moon_eff": round(moon_eff, 2), "speed": round(speed, 5),
+            "moon_eff": round(moon_eff, 2), "moon_glow": round(glow, 2), "speed": round(speed, 5),
             "start": float(ng["unix"][best[0]]) if best else None,
             "end": float(ng["unix"][best[1]] + STEP_MIN * 60) if best else None,
             "peak_alt": round(float(alt[i][peak])), "peak_t": float(ng["unix"][peak]),
@@ -363,7 +375,8 @@ def reasons(r, site, settings, illum):
     elif f["fill"] >= 0.4: out.append("fills the frame well")
     if r["logged"]: out.append(f"{r['logged']:g} h already logged")
     if r["season"] == "closing": out.append("season is closing")
-    if illum > 0.3 and r["moon_share"] > 0.3 and (r["moon_eff"] < 0.75 or r["dual"]):
+    if r["moon_glow"] >= 0.4: out.append("bright Moon hurts broadband")
+    elif illum > 0.3 and r["moon_share"] > 0.3 and (r["moon_eff"] < 0.75 or r["dual"]):
         ha_led = r["dual"] and r["o3"] < 0.5 * r["ha"]
         out.append("Ha holds up in moonlight" if ha_led and r["moon_eff"] > 0.35 else
                    "moonlight slows the OIII" if r["dual"] and not ha_led else "moonlight slows this one")
