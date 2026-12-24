@@ -65,6 +65,10 @@ def test_pages(net):
     assert "public.js" in dsm(OUT, path="/").text and "public.js" in dsm(OUT, path="/index.html").text
     assert "app.js" in dsm(PHONE, path="/").text and "app.js" in ask(PHONE, path="/").text
     assert dsm(OUT, path="/public.js").status_code == 200
+    # The same installed icon has to work from outside, and must never save the limited page over the full app
+    assert "manifest.webmanifest" in dsm(OUT, path="/").text and dsm(OUT, path="/").headers["cache-control"] == "no-store"
+    m = dsm(OUT, path="/manifest.webmanifest").json()
+    assert m["display"] == "standalone" and all(dsm(OUT, path="/" + i["src"]).status_code == 200 for i in m["icons"])
     assert dsm(PHONE, path="/api/access").json() == {"view": "home", "address": PHONE, "via": "proxy"}
     assert dsm(OUT, path="/api/access").json()["address"] == OUT and ROUTER not in dsm(ROUTER, path="/api/access").text
 

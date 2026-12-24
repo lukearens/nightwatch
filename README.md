@@ -23,6 +23,9 @@ The server decides for every request, and anything unclear gets the limited page
 
 To update, replace the files (keep `data/`), then in Container Manager choose the project, Action, Build.
 
+## Install as an app
+Open the https address on your phone or computer, then use the button under Install as an app in Settings, or your browser's own menu: Install, Add app to Home screen or Add to Home Screen. It opens without browser bars. Away from home, the same icon opens the limited page.
+
 ## Exposure time from your image files
 Nightwatch can read the headers of your FITS files and add up exposure time by target, filter and night. It opens the folder read only.
 

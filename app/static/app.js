@@ -407,8 +407,9 @@ async function renderSettings() {
   view.innerHTML = `<div class="page"><h1>Settings</h1><p>Every estimate comes from your sites and rigs.</p>
   <section class="block"><h2>Sites</h2><div id="sitelist"></div></section>
   <section class="block"><h2>Rigs</h2><div id="riglist"></div></section>
-  <section class="block"><h2>Equipment</h2><p>Everything you own, saved once. Rigs are built from it.</p><div id="kitlist"></div></section><p class="note" style="color:var(--faint);font-size:13.5px">Gear numbers are typical published values, and you can edit any of them. Weather from Open-Meteo and 7Timer. Images from the Digitized Sky Survey and the Mellinger Milky Way panorama via CDS. Maps from OpenStreetMap contributors. Catalog positions from OpenNGC (CC BY-SA 4.0) and Stellarium. Star map from d3-celestial.</p></div>`;
-  siteList(siteCtx, $('#sitelist'), s, addSite); rigList(siteCtx, $('#riglist'), $('#kitlist'), s);
+  <section class="block"><h2>Equipment</h2><p>Everything you own, saved once. Rigs are built from it.</p><div id="kitlist"></div></section>
+  <section class="block" id="install" hidden></section><p class="note" style="color:var(--faint);font-size:13.5px">Gear numbers are typical published values, and you can edit any of them. Weather from Open-Meteo and 7Timer. Images from the Digitized Sky Survey and the Mellinger Milky Way panorama via CDS. Maps from OpenStreetMap contributors. Catalog positions from OpenNGC (CC BY-SA 4.0) and Stellarium. Star map from d3-celestial.</p></div>`;
+  siteList(siteCtx, $('#sitelist'), s, addSite); rigList(siteCtx, $('#riglist'), $('#kitlist'), s); renderInstall();
 }
 /* Shell */
 async function load() { const r = await api(`api/tonight${S.site ? `?site=${encodeURIComponent(S.site)}` : ''}`).catch(e => { if (e.status === 404 && S.site) { S.site = null; return api('api/tonight'); } throw e; }); S.data = r; S.site = r.site.id; S.loaded = Date.now(); renderSites(); }
@@ -444,5 +445,17 @@ const setRed = on => { document.documentElement.classList.toggle('redmode', on);
 $('#red').onclick = () => setRed($('#red').getAttribute('aria-pressed') !== 'true'); setRed(!!store.get('red'));
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && S.data && Date.now() - S.loaded > 15 * 60e3 && !openId && S.tab === 'tonight') { try { await load(); renderTonight(); } catch {} } });
 let rw = innerWidth; addEventListener('resize', () => { if (innerWidth === rw) return; rw = innerWidth; const t = openId && S.data.targets.find(t => t.id === openId); if (t) drawAlt(t); });
+/* Browsers built on Chrome can install from a button. Others only do it from their own menu. */
+let installer = null;
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function renderInstall() {
+  const el = $('#install'); if (!el) return; el.hidden = installed;
+  el.innerHTML = `<h2>Install as an app</h2>${installer ? '<p>Nightwatch gets its own icon and opens without the browser bars.</p><button class="btn main">Install</button>'
+    : isSecureContext ? '<p>Open your browser menu and choose Install, Add app to Home screen or Add to Home Screen. On an iPhone it is under Share. Nightwatch then gets its own icon and opens without the browser bars.</p>'
+    : '<p>Open Nightwatch at its https address first. Browsers only install apps from a secure address.</p>'}`;
+  if (installer) $('button', el).onclick = async () => { const p = installer; installer = null; p.prompt(); await p.userChoice; renderInstall(); };
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; renderInstall(); });
+addEventListener('appinstalled', () => { installer = null; toast('Installed'); renderInstall(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 route();
