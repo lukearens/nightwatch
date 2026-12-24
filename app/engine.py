@@ -6,7 +6,7 @@ the SNR goal by that rate gives hours needed. Treat hours as good to about a
 factor of two: target brightness values are the weakest input.
 """
 from __future__ import annotations
-import json, math
+import itertools, json, math
 from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -480,35 +480,88 @@ def _openings(results, ng, block):
     return a, b, [r for r in results if r["fits_filter"] and r["hours"] >= 1.5 and r["flag"] not in ("hidden", "done")
                   and min(b, r["end"]) - max(a, r["start"]) >= 5400]
 
-def alternates(results, ng, seq, block=None, limit=3):
-    """The next best targets for the same hours, each with the time it is well placed."""
-    a, b, ok = _openings(results, ng, block)
-    taken = {s["id"] for s in seq}
-    floor = max((r["score"] for r in ok), default=0) * 0.5
-    return [{"id": r["id"], "start": max(a, r["start"]), "end": min(b, r["end"])} for r in ok if r["id"] not in taken and r["score"] >= floor][:limit]
+NEAR_PICK = 1.25         # how much a neighbor of one of the owner's picks gains when filling the rest of the night
 
-def sequence(results, ng, block=None, rotator=False):
-    """Lead target plus the best partner for any dark time it leaves open.
-    Only targets that suit the filters in use. Without a rotator, partners at the lead's camera angle are preferred."""
+def _near(results, picks):
+    """Neighbors of the picked targets."""
+    return {n["id"] for r in results if r["id"] in picks for n in r.get("neighbors", [])} - set(picks)
+
+def share_night(rows, ng, a, b):
+    """Split the night between the picked targets. Each gets one stretch while it is well placed, highest hours first,
+    and no one is starved. Returns (id, start, end), leaving out any that cannot get half an hour."""
+    dark = ng["unix"][ng["sun"] < -14]
+    if not len(dark): return []
+    step, least = STEP_MIN * 60, 3
+    spans = {}
+    for r in rows:
+        if not r["start"]: continue
+        for lo, hi in ((a, b), (float(dark[0]), float(dark[-1]))):      # outside the clear stretch only if there is no other time for it
+            s, e = max(lo, r["start"]), min(hi, r["end"])
+            if e - s >= least * step: spans[r["id"]] = (s, e); break
+    rows = [r for r in rows if r["id"] in spans]
+    if not rows: return []
+    t0 = min(s for s, _ in spans.values()); n = int(round((max(e for _, e in spans.values()) - t0) / step))
+    at = t0 + (np.arange(n) + 0.5) * step
+    total, window = {}, {}
+    for r in rows:
+        alt = np.interp(at, ng["unix"][::3][:len(r["curve"])], r["curve"])
+        total[r["id"]] = np.concatenate([[0], np.cumsum(np.sin(np.radians(np.maximum(alt, 1))) ** 2)])
+        window[r["id"]] = tuple(int(round((x - t0) / step)) for x in spans[r["id"]])
+    def best(order):
+        """The best split for targets shot in this order. Logs make a fair split beat a greedy one."""
+        value, back = np.zeros(n + 1), []
+        for r in order:
+            q, (s, e) = total[r["id"]], window[r["id"]]
+            new, how = value - 20.0, [None] * (n + 1)        # leaving one out costs more than any split
+            for t in range(1, n + 1):
+                if s + least <= t <= e:
+                    v = value[s:t - least + 1] + np.log(q[t] - q[s:t - least + 1]); k = int(np.argmax(v))
+                    if v[k] > new[t]: new[t], how[t] = v[k], (s + k, t)
+                if new[t - 1] > new[t]: new[t], how[t] = new[t - 1], "wait"
+            value = new; back.append(how)
+        out, t = [], n
+        for r, how in zip(reversed(order), reversed(back)):
+            while how[t] == "wait": t -= 1
+            if how[t]: out.append((r["id"], t0 + how[t][0] * step, t0 + how[t][1] * step)); t = how[t][0]
+        return float(value[n]), out[::-1]
+    by_time = sorted(rows, key=lambda r: (sum(spans[r["id"]]), r["peak_t"]))
+    return max((best(list(o)) for o in (itertools.permutations(by_time) if len(rows) <= 4 else [by_time])), key=lambda x: x[0])[1]
+
+def alternates(results, ng, seq, block=None, limit=3, picks=()):
+    """The next best targets for the same hours, each with the time it is well placed. Neighbors of the owner's picks come first."""
     a, b, ok = _openings(results, ng, block)
-    if not ok: return []
-    lead = ok[0]
-    ls, le = max(a, lead["start"]), min(b, lead["end"])
-    out = [(lead["id"], ls, le)]
+    taken, near = {s["id"] for s in seq} | set(picks), _near(results, picks)
+    floor = max((r["score"] for r in ok), default=0) * 0.5
+    good = [r for r in ok if r["id"] not in taken and (r["score"] >= floor or r["id"] in near)]
+    return [{"id": r["id"], "near": r["id"] in near, "start": max(a, r["start"]), "end": min(b, r["end"])} for r in sorted(good, key=lambda r: r["id"] not in near)][:limit]
+
+def sequence(results, ng, block=None, rotator=False, picks=()):
+    """The run for the night: the owner's picks, or else the best target, plus the best partner for any dark time left open.
+    Suggestions always suit the filters in use. Without a rotator, partners at the lead's camera angle are preferred."""
+    a, b, ok = _openings(results, ng, block)
+    rows = {r["id"]: r for r in results}
+    out = share_night([r for r in results if r["id"] in picks], ng, a, b) if picks else []
+    if not out:
+        if not ok: return []
+        out = [(ok[0]["id"], max(a, ok[0]["start"]), min(b, ok[0]["end"]))]
+    lead, near = max((rows[i] for i, _, _ in out), key=lambda r: r["score"]), _near(results, picks)
     def turned(r):      # would the camera need turning by hand after the lead?
         gap = abs(r["frame"]["angle"] - lead["frame"]["angle"]) % 180
         return min(gap, 180 - gap) > 10
-    for lo, hi in ((a, ls), (le, b)):
+    edges = [a] + [x for _, s, e in out for x in (s, e)] + [b]
+    for lo, hi in list(zip(edges[::2], edges[1::2])):
         if hi - lo < 1.5 * 3600: continue
-        best, val = None, 0
-        for r in ok[1:]:
+        best, val, used = None, 0, {i for i, _, _ in out} | set(picks)
+        for r in ok:
+            if r["id"] in used: continue
             s, e = max(lo, r["start"]), min(hi, r["end"])
-            v = r["score"] * min(1, max(0, e - s) / (hi - lo)) * (1 if rotator or not turned(r) else 0.5)
+            v = r["score"] * min(1, max(0, e - s) / (hi - lo)) * (1 if rotator or not turned(r) else 0.5) * (NEAR_PICK if r["id"] in near else 1)
             if e - s >= 5400 and v > val: best, val = (r["id"], s, e), v
         if best: out.append(best)
-    by_id = {r["id"]: r for r in ok}
+    top = ok[0]["id"] if ok else None
     # "from" and "to" are the whole time it is well placed, which the timeline draws behind its slot
-    return [{"id": i, "prime": i == lead["id"], "start": s, "end": e, "from": max(a, by_id[i]["start"]), "to": min(b, by_id[i]["end"]), "turn": not rotator and turned(by_id[i])} for i, s, e in sorted(out, key=lambda q: q[1])]
+    return [{"id": i, "prime": i == top, "pick": i in picks, "near": i in near, "start": s, "end": e, "from": min(s, max(a, rows[i]["start"])),
+             "to": max(e, min(b, rows[i]["end"])), "turn": not rotator and turned(rows[i])} for i, s, e in sorted(out, key=lambda q: q[1])]
 
 def events(ng):
     """Sunset, darkness, dawn and Moon crossings, interpolated between samples."""

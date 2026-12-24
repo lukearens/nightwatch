@@ -87,9 +87,10 @@ const spark = (t, d) => {
 const needs = t => t.need == null ? 'not up tonight' : t.logged ? `${H(t.logged)} logged, ${H(t.need)} goal` : `${t.clear_hours != null ? H(t.clear_hours) + ' clear' : H(t.hours) + ' up'}, needs ${H(t.need)}`;
 function matches() {
   const q = S.q.trim().toLowerCase().replace(/\s+/g, '');
-  return S.data.targets.filter(t => (q || (t.fits_filter && t.score > 0 && t.hours > 0 && t.flag !== 'hidden'))
+  const rank = t => t.pick ? 0 : byPick(t) ? 1 : 2, order = l => q ? l : l.sort((x, y) => rank(x) - rank(y));     // picks, then what goes well with them, then by score
+  return order(S.data.targets.filter(t => (q || (t.hours > 0 && (t.pick || (t.fits_filter && t.score > 0 && t.flag !== 'hidden'))))
     && (!S.kind || (S.kind === 'cluster' ? /cluster|globular/.test(t.kind) : S.kind === 'nebula' ? /emission|snr|planetary/.test(t.kind) : S.kind === 'dust' ? /reflection|dark/.test(t.kind) : S.kind === 'wide' ? t.kind === 'milky way' : t.kind === S.kind))
-    && (!S.gems || !t.show) && (!S.mine || t.flag === 'favorite') && (!q || (t.cat + ' ' + t.name + kindName(t.kind)).toLowerCase().replace(/\s+/g, '').includes(q)));
+    && (!S.gems || !t.show) && (!S.mine || t.flag === 'favorite') && (!q || (t.cat + ' ' + t.name + kindName(t.kind)).toLowerCase().replace(/\s+/g, '').includes(q))));
 }
 /* Shown on the focused target: where it is right now, and the way to its page */
 const LIVE = '<div class="live num"><span data-live></span><b>Details</b></div>';
@@ -114,8 +115,18 @@ function focusTarget(id, scroll) {
   if (r && (r.top < v.top + 8 || r.bottom > v.bottom - 8)) view.scrollBy({ top: (r.top + r.bottom - v.top - v.bottom) / 2, behavior: calm ? 'auto' : 'smooth' });
 }
 const STAR = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.6l2.6 5.4 5.9.8-4.3 4.1 1 5.9L10 15l-5.2 2.8 1-5.9L1.5 7.8l5.9-.8z"/></svg>';
-/* The top target of the night, which gets the main slot in the suggested run */
-const prime = t => S.data.sequence.some(s => s.prime && s.id === t.id) ? `<span class="prime">${STAR}Prime target</span>` : '';
+const FLAG = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2h1.800v16H4zM7 3h9.500l-2.700 3.700 2.700 3.800H7z"/></svg>';
+/* The owner's pick that this target sits next to, if any */
+const byPick = t => { if (t.pick) return null; for (const p of S.data.targets) { const n = p.pick && p.neighbors.find(x => x.id === t.id); if (n) return { p, same: n.same_frame }; } return null; };
+/* When to shoot a pick, and what to switch to when it is done */
+const planFor = t => {
+  if (!t.pick) return ''; const l = S.data.sequence, i = l.findIndex(s => s.id === t.id), next = l[i + 1];
+  if (i < 0) return t.hours > 0 ? 'It is not up long enough tonight to fit the plan.' : 'It is not up in the dark tonight.';
+  const n = next && S.data.targets.find(x => x.id === next.id);
+  return `Shoot ${clock(l[i].start)} to ${clock(l[i].end)}.${n ? ` Then switch to ${nick(n)}${next.start - l[i].end > 900 ? ` at ${clock(next.start)}` : ''}.` : ''}`;
+};
+/* The owner's picks, then what is close to them, then the top target of the night, which gets the main slot in the suggested run */
+const prime = t => t.pick ? `<span class="prime">${FLAG}Your pick</span>` : byPick(t) ? `<span class="prime near">Also try: ${byPick(t).same ? 'same frame as' : 'right by'} ${esc(nick(byPick(t).p))}</span>` : S.data.sequence.some(s => s.prime && s.id === t.id) ? `<span class="prime">${STAR}Prime target</span>` : '';
 /* Good company, which adds a little to the score */
 const company = (t, most = 2) => {
   const names = same => t.neighbors.filter(x => x.same_frame === same).map(x => S.data.targets.find(y => y.id === x.id)).filter(Boolean).slice(0, most).map(nick);
@@ -129,7 +140,7 @@ const listHead = () => { const [a, b] = span(), near = t => Math.round(t / 3600)
 function renderList() {
   const all = matches(), box = $('#list'), plain = !S.q && all.length;
   const hero = plain ? all[0] : null, rest = hero ? all.slice(1) : all;
-  $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap">${prime(hero)}<h2>${title(hero)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p>${company(hero).length ? `<p class="co">${esc(company(hero).join('. '))}</p>` : ''}${LIVE}</div></button>` : '';
+  $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap">${prime(hero)}<h2>${title(hero)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p>${hero.pick || company(hero).length ? `<p class="co">${esc([planFor(hero), company(hero).join('. ')].filter(Boolean).join(' '))}</p>` : ''}${LIVE}</div></button>` : '';
   box.innerHTML = (rest.length ? listHead() : '') + rest.slice(0, S.shown).map(rowHTML).join('') || (hero ? '' : `<p class="empty">${S.mine && !S.data.targets.some(t => t.flag === 'favorite') ? 'Your list is empty. Add targets from the Targets page.' : 'Nothing matches. Clear the search or pick a different filter.'}</p>`);
   $('#more').hidden = rest.length <= S.shown;
   $('#more').textContent = `Show ${Math.min(20, rest.length - S.shown)} more of ${rest.length - S.shown}`;
@@ -208,8 +219,8 @@ function timeline(d) {
   /* A bar is the whole time a target is well placed, and the bright part is its slot in the suggested run. Bars that overlap stack, and ones that do not share a row. */
   const rows = [], bar = (s, r) => {
     const t = d.targets.find(x => x.id === s.id), from = s.from ?? s.start, to = s.to ?? s.end, l = X(from) / 10, w = X(to) / 10 - l, pc = u => (u - from) / (to - from) * 100;
-    const when = `${s.alt ? 'Also good: ' : s.prime ? 'Prime target: ' : ''}${esc(fullName(t))}, well placed ${clock(from)} to ${clock(to)}${s.alt ? '' : `. Suggested ${clock(s.start)} to ${clock(s.end)}`}`;
-    return `<button data-id="${s.id}" class="${s.alt ? 'alt' : ''}" title="${when}${s.turn ? '. Turn the camera first' : ''}" style="--r:${r};left:${l}%;width:calc(${w}% - 3px)" aria-label="${when}">${s.alt ? '' : `<i class="slot" style="left:${pc(s.start)}%;width:${pc(s.end) - pc(s.start)}%"></i>`}${band(t)}${s.prime ? `<b class="pt">${STAR}<em>Prime target</em></b>` : ''}<span>${esc(nick(t))}</span></button>`;
+    const when = `${s.pick ? 'Your pick: ' : s.near ? 'Near your pick: ' : s.alt ? 'Also good: ' : s.prime ? 'Prime target: ' : ''}${esc(fullName(t))}, well placed ${clock(from)} to ${clock(to)}${s.alt ? '' : `. Suggested ${clock(s.start)} to ${clock(s.end)}`}`;
+    return `<button data-id="${s.id}" class="${s.alt ? 'alt' : ''}" title="${when}${s.turn ? '. Turn the camera first' : ''}" style="--r:${r};left:${l}%;width:calc(${w}% - 3px)" aria-label="${when}">${s.alt ? '' : `<i class="slot" style="left:${pc(s.start)}%;width:${pc(s.end) - pc(s.start)}%"></i>`}${band(t)}${s.pick ? `<b class="pt">${FLAG}<em>Your pick</em></b>` : s.near ? '<b class="pt near"><em>Nearby</em></b>' : s.prime ? `<b class="pt">${STAR}<em>Prime target</em></b>` : ''}<span>${esc(nick(t))}</span></button>`;
   };
   for (const s of [...d.sequence, ...(d.alternates || []).map(x => ({ ...x, alt: true }))]) {
     const from = s.from ?? s.start, to = s.to ?? s.end, free = l => l.every(x => from >= (x.to ?? x.end) - 60 || to <= (x.from ?? x.start) + 60);
@@ -219,7 +230,7 @@ function timeline(d) {
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
   <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div>${hourly(d)}
   ${seq ? `<div class="tl-seq" data-rows="${rows.length}" style="--n:${rows.length}">${seq}</div>` : ''}${models(d)}
-  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run. The star marks the prime target, tonight\'s best pick.' : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
+  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run. ' + [d.sequence.some(s => s.pick) ? 'The flag marks your picks.' : '', d.sequence.some(s => s.prime && !s.pick && !s.near) ? 'The star marks the prime target, tonight\'s best.' : ''].filter(Boolean).join(' ') : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
 function setTime(u, instant) {
@@ -318,8 +329,8 @@ function renderSheet(t) {
   sheet.innerHTML = `<div class="grab"></div><button class="close" aria-label="Close"><svg viewBox="0 0 18 18"><path d="M3 3l12 12M15 3L3 15"/></svg></button>
   <div class="frame" style="--ar:${t.photo ? 1.5 : (W / Hh).toFixed(3)}">${pic(t, 'frame', 150, Math.round(150 * Hh / W))}${t.photo ? '<span class="tag">Your photo</span>' : `<svg class="outline" viewBox="0 0 ${W} ${Hh}" aria-hidden="true">${t.rough ? '' : `<ellipse cx="${W / 2}" cy="${Hh / 2}" rx="${t.w / 2}" ry="${t.h / 2}" transform="rotate(${90 - t.pa + F.up} ${W / 2} ${Hh / 2})" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`}</svg><span class="north" title="North"><svg viewBox="0 0 34 34" aria-label="North arrow" role="img"><g transform="rotate(${F.up} 17 17)"><path d="M17 29V13m-4 5 4-6 4 6"/><text x="17" y="9" text-anchor="middle" transform="rotate(${-F.up} 17 6)">N</text></g></svg></span><span class="tag num">Your frame: ${(W / 60).toFixed(1)}° x ${(Hh / 60).toFixed(1)}°, camera ${F.angle === 90 ? 'level' : F.angle === 0 ? 'upright' : `at ${F.angle}°`}${t.rough ? '' : '<br>Dashed line: rough edge of the target'}</span>`}</div>
   <div class="body"><h2 id="sheet-title">${esc(t.name)}</h2><p class="sub num">${desig(t) ? `<b class="desig">${esc(desig(t))}</b>, ` : ''}${kindName(t.kind)}, ${size(t.w, t.h)}${t.mag ? `, mag ${t.mag}` : ''}</p>
-  <div class="acts">${[['favorite', t.flag === 'favorite' ? 'On my list' : 'Add to my list'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div><div id="photo"></div>
-  ${t.note ? `<p class="note">${esc(t.note)}.</p>` : ''}${t.why.length ? `<p class="note">Tonight: ${esc(t.why.join(', '))}.</p>` : ''}${company(t).length ? `<p class="note">Neighbors: ${esc(company(t, 3).join('. '))}. They add a little to its score.</p>` : ''}
+  <div class="acts"><button class="btn ${t.pick ? 'on' : ''}" id="pick" aria-pressed="${!!t.pick}">${t.pick ? 'Shooting tonight' : 'Shoot tonight'}</button>${[['favorite', t.flag === 'favorite' ? 'On my list' : 'Add to my list'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div><div id="photo"></div>
+  ${t.note ? `<p class="note">${esc(t.note)}.</p>` : ''}${t.why.length ? `<p class="note">Tonight: ${esc(t.why.join(', '))}.</p>` : ''}${t.pick ? `<p class="note">Your pick for tonight. ${esc(planFor(t))}${t.fits_filter ? '' : ` It needs ${t.filter_id === 'none' ? 'no filter' : `the ${esc(t.filter)}`}, which is not what is on the camera.`}</p>` : ''}${t.neighbors.length ? `<p class="note">${t.pick ? 'You could also shoot these, right there with it:' : 'Good neighbors, which add a little to its score:'}</p><div class="chips">${t.neighbors.map(n => { const x = d.targets.find(y => y.id === n.id); return `<button class="btn" data-near="${n.id}">${esc(nick(x))}<i>${n.same_frame ? 'same frame' : 'nearby'}</i></button>`; }).join('')}</div>` : ''}
   <dl class="facts num"><div><dt>Shoot with</dt><dd>${esc(t.filter)}</dd></div><div><dt>Up tonight${t.clear_hours != null ? ', clear' : ''}</dt><dd>${H(t.hours)}${t.clear_hours != null ? ', ' + H(t.clear_hours) : ''}</dd></div><div><dt>Hours to goal</dt><dd>${H(t.need)}</dd></div>
   <div><dt>Peak height</dt><dd>${t.peak_alt}°</dd></div><div><dt>Meridian flip</dt><dd>${t.transit ? clock(t.transit) : 'none'}</dd></div><div><dt>Moon distance</dt><dd>${t.moon_sep == null ? 'n/a' : t.moon_sep + '°'}</dd></div></dl>
   ${t.filters.length > 1 ? `<h3>Hours by filter</h3><table class="num byf"><tr><th></th><th>Tonight</th><th>High up, no Moon</th></tr>${t.filters.map(x => { const f = d.gear.filters.find(y => y.id === x.id); return `<tr class="${x.id === t.filter_id ? 'best' : ''}"><td>${esc(f.name)}${f.on ? '' : ' (off)'}</td><td>${x.need == null ? 'n/a' : H(x.need)}</td><td>${H(x.ref)}</td></tr>`; }).join('')}</table>` : ''}
@@ -334,6 +345,15 @@ function renderSheet(t) {
   if (t.photo) { const i = $('.frame img', sheet), fit = () => i.naturalWidth && $('.frame', sheet)?.style.setProperty('--ar', (i.naturalWidth / i.naturalHeight).toFixed(3)); i.addEventListener('load', fit); fit(); }
   photoBox({ $, esc, api, toast, async changed() { await load(); refreshOpen(t.id); } }, $('#photo'), t);
   wirePics(sheet); drawAlt(t); exposure(logCtx, $('#expo'), t);
+  $$('[data-near]', sheet).forEach(b => b.onclick = () => openTarget(b.dataset.near));
+  $('#pick', sheet).onclick = async e => {
+    const b = e.currentTarget, on = !t.pick; b.disabled = true;
+    try {
+      await api(`api/target/${t.id}/tonight`, 'PUT', { on, site: d.site.id }); await load(); refreshOpen(t.id);
+      const now = S.data.targets.find(x => x.id === t.id), pals = now.neighbors.slice(0, 2).map(n => nick(S.data.targets.find(x => x.id === n.id)));
+      toast(!on ? `${nick(t)} is off for tonight` : !S.data.sequence.some(s => s.id === t.id) ? `${nick(t)}: ${planFor(now)}` : `${nick(t)} is on for tonight.${pals.length ? ` You could also shoot ${pals.join(' or ')}` : ''}`);
+    } catch (x) { toast(x.message); b.disabled = false; }
+  };
   $$('[data-flag]', sheet).forEach(b => b.onclick = async () => { const f = t.flag === b.dataset.flag ? null : b.dataset.flag; try { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); toast(f ? ({ favorite: 'Added to your list', done: 'Marked done', hidden: 'Hidden from suggestions' })[f] : t.flag === 'favorite' ? 'Removed from your list' : 'Cleared'); await load(); refreshOpen(t.id); } catch (e) { toast(e.message); } });
   $('#copy').onclick = async () => { const s = `${hms(t.ra)}, ${dms(t.dec)}`; try { await navigator.clipboard.writeText(s); toast(`Copied ${s}`); } catch { toast(s); } };
   $('#logf').onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); try { await api('api/log', 'POST', { ...f, hours: +f.hours, target: t.id, site: d.site.name }); toast('Saved to log'); await load(); refreshOpen(t.id); } catch (x) { toast(x.message); } };

@@ -242,8 +242,8 @@ def test_neighbors_look_alike_on_the_timeline():
     d = date(2026, 12, 24); ng = e.site_night(HOME, d); res = by(e.evaluate(BOTH, HOME, d))
     pick = lambda i, score: {**res[i], "score": score, "fits_filter": True, "flag": None}
     rows = [pick("m42", 90), pick("ic1848", 80), pick("ic1805", 70)]; seq = e.sequence(rows, ng)
-    soul = next(x for x in seq if x["id"] == "ic1848"); heart = e.alternates(rows, ng, seq)[0]
-    assert heart["id"] == "ic1805" and soul["end"] - soul["start"] < soul["to"] - soul["from"]
+    soul = next(x for x in seq if x["id"] == "ic1848"); heart = next({"start": x["from"], "end": x["to"]} if "from" in x else x for x in seq + e.alternates(rows, ng, seq) if x["id"] == "ic1805")
+    assert len({x["id"] for x in seq}) == len(seq) and soul["end"] - soul["start"] < soul["to"] - soul["from"]
     assert abs(soul["from"] - heart["start"]) <= 3600 and abs(soul["to"] - heart["end"]) <= 3600
 
 def test_astro_mods():
@@ -272,6 +272,35 @@ def test_neighbors_nudge_the_score():
     assert man not in [n["id"] for n in narrow["m42"]["neighbors"]]
     alone = by(e.evaluate(BOTH, HOME, date(2026, 12, 24), flags={"ic1805": "hidden", fish: "hidden"}))      # hidden targets add nothing
     assert "ic1805" not in [n["id"] for n in alone["ic1848"]["neighbors"]] and alone["ic1848"]["score"] < r["ic1848"]["score"] <= alone["ic1848"]["score"] * 1.16
+
+def test_my_own_picks_lead_the_night():
+    d = date(2026, 12, 24); ng = e.site_night(HOME, d); res = e.evaluate(BOTH, HOME, d); r = by(res)
+    length = lambda x: x["end"] - x["start"]
+    def check(seq):
+        assert all(x["end"] <= y["start"] + 1 for x, y in zip(seq, seq[1:])) and all(x["from"] <= x["start"] < x["end"] <= x["to"] for x in seq)
+        for x in seq: assert r[x["id"]]["start"] - 1 <= x["start"] and x["end"] <= r[x["id"]]["end"] + 1
+    assert not any(x["pick"] or x["near"] for x in e.sequence(res, ng))
+    two = e.sequence(res, ng, picks={"ic1805", "ic1848"}); check(two)       # the same hours, so they share them fairly
+    mine = [x for x in two if x["pick"]]; assert {x["id"] for x in mine} == {"ic1805", "ic1848"} and max(map(length, mine)) < 2 * min(map(length, mine))
+    six = e.sequence(res, ng, picks={"ic1805", "ic1848", "m42", "ngc281", "ngc2237", "ngc1499"}); check(six); assert sum(x["pick"] for x in six) == 6
+    one = e.sequence(res, ng, picks={"m42"}); check(one); assert next(x for x in one if x["id"] == "m42")["pick"] and len(one) > 1       # the rest of the night is still filled
+    alt = e.alternates(res, ng, one, picks={"m42"}); near = {n["id"] for n in r["m42"]["neighbors"]}
+    assert near and any(x["near"] for x in alt + one) and all(x["id"] in near for x in alt + one if x["near"])
+    never = next(x["id"] for x in res if not x["hours"]); assert [x["id"] for x in e.sequence(res, ng, picks={never})] == [x["id"] for x in e.sequence(res, ng)]
+    low = e.sequence(res, ng, block=(float(ng["unix"][0]), float(ng["unix"][0]) + 6000), picks={"m42"}); assert any(x["id"] == "m42" for x in low)      # a pick counts even outside the clear stretch
+
+def test_picks_are_saved_for_one_night(client):
+    put = lambda i, on=True: client.put(f"/api/target/{i}/tonight", json={"on": on}, headers=W)
+    assert put("nope").status_code == 404 and client.put("/api/target/m42/tonight", json={"on": True}).status_code == 403
+    try:
+        assert put("m42").status_code == 200 and put("m42").status_code == 200
+        d = client.get("/api/tonight").json(); assert by(d["targets"])["m42"]["pick"] and not by(d["targets"])["m31"]["pick"]
+        other = (date.fromisoformat(d["day"]) + main.timedelta(days=1)).isoformat()
+        assert not by(client.get(f"/api/tonight?day={other}").json()["targets"])["m42"]["pick"]
+        ids = [t["id"] for t in e.TARGETS if t["id"] != "m42"][:6]
+        assert [put(i).status_code for i in ids] == [200] * 5 + [422]
+    finally:
+        main.query("DELETE FROM picks")
 
 def test_wheel_and_rotator():
     on = lambda s: [f["id"] for f in s["gear"]["filters"] if f["on"]]

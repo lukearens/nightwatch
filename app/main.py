@@ -38,7 +38,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, target TEXT NOT NULL, day TEXT NOT NULL,
             filter TEXT NOT NULL, hours REAL NOT NULL, site TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '');
-        CREATE TABLE IF NOT EXISTS flags(target TEXT PRIMARY KEY, flag TEXT NOT NULL);""")
+        CREATE TABLE IF NOT EXISTS flags(target TEXT PRIMARY KEY, flag TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS picks(night TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY(night, target));""")
         c.executescript(library.SCHEMA)
         if "gear" not in [r["name"] for r in c.execute("PRAGMA table_info(log)")]:
             c.execute("ALTER TABLE log ADD COLUMN gear TEXT NOT NULL DEFAULT ''")
@@ -207,6 +208,11 @@ class Entry(BaseModel):
     site: str = Field(max_length=60)
     notes: str = Field("", max_length=1000)
 
+MOST_PICKS = 6
+class Pick(BaseModel):
+    on: bool
+    site: Optional[str] = None
+
 class Flag(BaseModel):
     flag: Optional[Literal["favorite", "done", "hidden"]]
 
@@ -243,16 +249,17 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
     d = day or engine.night_of(datetime.now(timezone.utc), st["tz"])
     wx = await weather.get(st, DATA, app.state.http)
     logged, flags = history()
+    picks = {r["target"] for r in query("SELECT target FROM picks WHERE night=?", d.isoformat())}
     def work():
         ng = engine.site_night(st, d)
         res = engine.evaluate(s, st, d, wx, logged, flags)
         ev = engine.events(ng)
         v = weather.verdict(wx, ev, s["gear"]["gust_limit"])
-        seq = engine.sequence(res, ng, v.get("block"), s["gear"]["rotator"])
-        return ng, res, ev, v, seq, engine.alternates(res, ng, seq, v.get("block"))
+        seq = engine.sequence(res, ng, v.get("block"), s["gear"]["rotator"], picks)
+        return ng, res, ev, v, seq, engine.alternates(res, ng, seq, v.get("block"), picks=picks)
     ng, res, ev, verdict, seq, alt = await asyncio.to_thread(work)
     mine = my_photos()
-    for r in res: r["photo"] = mine.get(r["id"])
+    for r in res: r["photo"], r["pick"] = mine.get(r["id"]), r["id"] in picks
     a, b = ev["sunset"], ev["sunrise"]
     hours = [h for h in wx["hours"] if a and b and a - 3600 <= h["t"] <= b + 3600]
     sky = [h for h in wx["sky"] if a and b and a - 5400 <= h["t"] <= b + 5400]
@@ -410,6 +417,19 @@ def set_flag(tid: str, body: Flag):
     if body.flag: query("INSERT INTO flags VALUES(?,?) ON CONFLICT(target) DO UPDATE SET flag=excluded.flag", tid, body.flag)
     else: query("DELETE FROM flags WHERE target=?", tid)
     return {"ok": True}
+
+@app.put("/api/target/{tid}/tonight")
+def set_pick(tid: str, body: Pick):
+    """Choose a target for tonight. Choices belong to one night, so they are gone when the next one starts at 9 am."""
+    if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
+    night = engine.night_of(datetime.now(timezone.utc), pick_site(load_settings(), body.site)["tz"]).isoformat()
+    query("DELETE FROM picks WHERE night<?", (date.fromisoformat(night) - timedelta(days=2)).isoformat())
+    if not body.on: query("DELETE FROM picks WHERE night=? AND target=?", night, tid)
+    else:
+        have = {r["target"] for r in query("SELECT target FROM picks WHERE night=?", night)}
+        if tid not in have and len(have) >= MOST_PICKS: raise HTTPException(422, f"You already have {MOST_PICKS} targets for tonight. Take one off first")
+        query("INSERT OR IGNORE INTO picks VALUES(?,?)", night, tid)
+    return {"ok": True, "night": night}
 
 def my_photos():
     """Targets with the user's own picture, and a version number that changes with each upload."""
