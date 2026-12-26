@@ -31,7 +31,7 @@ Nightwatch can read the headers of your FITS files and add up exposure time by t
 
 1. In `compose.yaml`, change `./images` to your photo folder, for example `/volume1/astro:/images:ro`.
 2. In Container Manager, stop the project, then choose Action, Build.
-3. Open Log in the app. It checks for new files every 30 minutes, or when you choose Check now.
+3. Open Log in the app. It checks for new files when the app starts and every 6 hours after that, or when you choose Check now.
 
 - **Captured** is every raw light frame ever seen. Copies and calibrated versions count once, and subs you later delete stay counted.
 - **Applied** is what went into your finished stack. It is read from Siril FITS stacks and PixInsight XISF masters (named `master...` or `integration...`) saved in the folder, or you can enter it on the target's page. The newest stack for each filter counts.

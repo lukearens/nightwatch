@@ -449,6 +449,21 @@ def test_own_pictures_do_not_count_as_a_connected_folder(client, images):
     fits(images / "nightwatch" / "old.fits", OBJECT="M 31", EXPTIME=300.0); (images / "Lights").mkdir()
     assert main.library.mounted(images); after, _ = rescan(client); assert "m31" not in after and "ngc1499" not in after
 
+def test_images_are_scanned_four_times_a_day(monkeypatch):
+    clock, scans, forecasts = [1000.0], [], []
+    async def scan(): scans.append(clock[0])
+    async def get(*a): forecasts.append(clock[0])
+    real = main.asyncio.sleep
+    async def sleep(s):
+        await real(0); clock[0] += s
+        if clock[0] >= 1000 + 86400: raise main.asyncio.CancelledError
+    class Clock: monotonic = staticmethod(lambda: clock[0])
+    monkeypatch.setattr(main, "scan_images", scan); monkeypatch.setattr(main.weather, "get", get); monkeypatch.setattr(main, "time", Clock)
+    monkeypatch.setattr(main, "load_settings", lambda: e.DEFAULTS); monkeypatch.setattr(main.app.state, "http", None, raising=False)
+    monkeypatch.setattr(main.asyncio, "sleep", sleep)
+    with pytest.raises(main.asyncio.CancelledError): main.asyncio.run(main.refresher())
+    assert [round((x - 1000) / 3600) for x in scans] == [0, 6, 12, 18] and len(set(forecasts)) == 48      # the forecast keeps its half hour
+
 def test_saving_during_a_slow_scan(client, images, monkeypatch):
     import threading, time
     for i in range(12): fits(images / f"{i}.fit", EXPTIME=60.0, IMAGETYP="Light", OBJECT="M31", DATE_OBS=f"2026-10-10T02:{i:02}:00")

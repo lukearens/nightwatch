@@ -76,15 +76,20 @@ def load_settings():
     s["active_rig"], s["gear"] = rig["id"], kit.resolve(s["kit"], rig)
     return s
 
+WEATHER_EVERY, SCAN_EVERY = 1800, 6 * 3600     # seconds
+
 async def refresher():
+    """Keeps the forecast fresh, and looks for new image files four times a day."""
+    scanned = None
     while True:
         try:
             s = load_settings()
-            app.state.scan = asyncio.create_task(scan_images())
+            if scanned is None or time.monotonic() - scanned >= SCAN_EVERY - 60:
+                scanned = time.monotonic(); app.state.scan = asyncio.create_task(scan_images())
             for site in engine.live_sites(s):
                 await weather.get(site, DATA, app.state.http)
         except Exception: log.exception("background refresh failed")
-        await asyncio.sleep(1800)
+        await asyncio.sleep(WEATHER_EVERY)
 
 @asynccontextmanager
 async def lifespan(app):
