@@ -438,6 +438,17 @@ def test_captured_time(client, images):
     (images / "Autorun/Light/M 31/a2.fit").unlink()
     assert rescan(client)[0]["m31"]["subs"] == 2                                          # culled subs were still captured
 
+def test_own_pictures_do_not_count_as_a_connected_folder(client, images):
+    """Its photos may live in the image folder. When nothing else is there, the folder still counts as not connected and totals stay."""
+    stack = images / "NGC_1499_stack.fits"
+    fits(stack, OBJECT="NGC 1499", STACKCNT=44, EXPTIME=180.0, LIVETIME=7920.0)
+    have, _ = rescan(client); assert "ngc1499" in have, have
+    stack.unlink(); own = images / "nightwatch" / "photos"; own.mkdir(parents=True); (own / "m31_frame.jpg").write_bytes(b"x")
+    assert not main.library.mounted(images)
+    kept, _ = rescan(client); assert kept["ngc1499"]["applied"] == have["ngc1499"]["applied"]
+    fits(images / "nightwatch" / "old.fits", OBJECT="M 31", EXPTIME=300.0); (images / "Lights").mkdir()
+    assert main.library.mounted(images); after, _ = rescan(client); assert "m31" not in after and "ngc1499" not in after
+
 def test_saving_during_a_slow_scan(client, images, monkeypatch):
     import threading, time
     for i in range(12): fits(images / f"{i}.fit", EXPTIME=60.0, IMAGETYP="Light", OBJECT="M31", DATE_OBS=f"2026-10-10T02:{i:02}:00")

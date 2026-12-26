@@ -14,7 +14,7 @@ from . import engine
 
 log = logging.getLogger("nightwatch.library")
 FITS = {".fit", ".fits", ".fts"}
-SKIP_DIRS = re.compile(r"^(\.|@|#)")                 # hidden folders, and Synology's @eaDir and #recycle
+SKIP_DIRS = re.compile(r"^(\.|@|#|nightwatch$)")     # hidden folders, Synology's @eaDir and #recycle, and the app's own pictures
 CALIB = re.compile(r"(^|[/_\-\s])(dark|flat|bias|darkflat|offset)s?(?=$|[/_\-\s.\d])", re.I)
 MASTER = re.compile(r"^(master|result|integration|stack_|autosave|drizzle)", re.I)
 state = {"scanning": False, "seen": 0, "last": None, "error": None}
