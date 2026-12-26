@@ -82,6 +82,17 @@ def who(scope):
     return out
 
 IMG = re.compile(r"^/api/img/[a-z0-9-]+$")
+HERE, BODY = "/api/public/here", 200        # the one thing a visitor may send, and its largest size in bytes
+
+def small(scope):
+    """The body's size is stated once, and is small. Anything without a plain size is refused unread."""
+    sizes = [v for h, v in scope["headers"] if h == b"content-length"]
+    return len(sizes) == 1 and re.fullmatch(rb"[0-9]{1,4}", sizes[0]) and int(sizes[0]) <= BODY and not any(h == b"transfer-encoding" for h, _ in scope["headers"])
+
+def visitor(scope):
+    """Who to count a request against. An IPv6 home has a whole block of addresses, so the block counts as one."""
+    a = who(scope)[1]
+    return str(ip.ip_network(f"{a}/64", strict=False)) if a and a.version == 6 else str(a)
 
 class Gate:
     """Wraps the whole app. From outside, only what is listed here gets through."""
@@ -99,6 +110,7 @@ class Gate:
         if get and path in ("/", "/index.html"):
             return await FileResponse(self.static / "public.html", headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})(scope, receive, send)
         if get and IMG.match(path): scope = {**scope, "query_string": b"view=thumb"}       # the full frame shows the gear
+        elif scope["method"] == "POST" and path == HERE and small(scope): pass
         elif not (get and (path in ("/api/public/tonight", "/api/health") or path in self.files())):
             return await JSONResponse({"detail": "Only available on the home network", "outside": True}, 403, headers={"Cache-Control": "no-store"})(scope, receive, send)
         await self.app(scope, receive, send)

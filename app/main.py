@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from . import access, engine, kit, library, public, weather
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -550,6 +550,40 @@ async def public_tonight():
             wx = await weather.get(st, DATA, app.state.http)
             PUBLIC.update(body=await asyncio.to_thread(public.tonight, s, st, d, wx), key=key, at=time.monotonic())
     return PUBLIC["body"]
+
+class Here(BaseModel):
+    lat: float = Field(ge=-89, le=89, allow_inf_nan=False)
+    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    sky: Literal["city", "suburb", "dark"] = "suburb"
+
+HERE_KEEP = 600         # seconds a visitor's answer stays in memory. It is never written to disk.
+HERE = {"wx": {}, "body": {}}
+HERE_LOCK = asyncio.Lock()
+HERE_LIMIT = public.Limit()
+
+@app.post(access.HERE)
+async def public_here(request: Request):
+    """The limited view for where a visitor is. The position is rounded again here, in case the page did not."""
+    try: body = Here.model_validate_json(await request.body())
+    except ValidationError: raise HTTPException(422, "That position could not be read.")
+    lat, lon = round(body.lat, 1), round(body.lon, 1)
+    def fresh():
+        for kept in HERE.values():
+            for k in [k for k, (at, _) in kept.items() if time.monotonic() - at > HERE_KEEP]: del kept[k]
+        return HERE["body"].get((lat, lon, body.sky))
+    if hit := fresh(): return hit[1]
+    if not HERE_LIMIT.take(access.visitor(request.scope)): raise HTTPException(429, "Too many lookups in the last hour. Try again later.")
+    async with HERE_LOCK:       # one at a time, so visitors cannot keep the NAS busy
+        if hit := fresh(): return hit[1]
+        if (lat, lon) not in HERE["wx"]:
+            wx = await weather.passing(lat, lon, app.state.http)
+            if not wx: raise HTTPException(503, "The weather service did not answer. Try again in a minute.")
+            HERE["wx"][lat, lon] = (time.monotonic(), wx)
+        wx = HERE["wx"][lat, lon][1]
+        st = public.place(lat, lon, body.sky, wx); d = engine.night_of(datetime.now(timezone.utc), st["tz"])
+        out = await asyncio.to_thread(public.tonight, load_settings(), st, d, wx)
+        HERE["body"][lat, lon, body.sky] = (time.monotonic(), out)
+    return out
 
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
 app.add_middleware(access.Gate, static=STATIC)      # added last, so it runs before everything else

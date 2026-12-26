@@ -18,6 +18,7 @@ The server decides for every request, and anything unclear gets the limited page
 - The container must use `network_mode: host`. With mapped ports, Docker can hide who is connecting, and then everyone gets the limited page.
 - DSM's reverse proxy has to send `X-Real-IP` and `X-Forwarded-For` with the address it saw. Check with `sudo grep -rh -A 30 "server_name YOUR-ADDRESS" /etc/nginx/ | grep -i "x-real-ip\|x-forwarded-for"`. You want `$remote_addr` and `$proxy_add_x_forwarded_for`. If `X-Real-IP` is missing, add a custom header with that name and the value `$remote_addr` to the proxy entry.
 - Do not forward port 8474 on your router. Only the reverse proxy should face the internet.
+- The outside page has a Use my location button. It shows tonight's conditions and targets for where the visitor is. The position is rounded to 0.1 degrees before it is sent, passed to the weather services, kept in memory for about 10 minutes and never saved or logged. Lookups are limited to 20 an hour for each visitor and 60 in all. Browsers only share a location over HTTPS.
 - To use the public address at home with the full app, your local DNS must point it at the NAS. Open `/api/access` at that address: it says `home` or `outside`, and which address it saw.
 - `sudo docker logs nightwatch 2>&1 | grep access` shows the home network it found and who got which view.
 

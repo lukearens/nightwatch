@@ -61,6 +61,7 @@ Logs: `sudo docker logs --tail 200 nightwatch`. Rebuilding clears them.
 - Open-Meteo limits requests by address, so shared cloud machines can get refused while the NAS is fine.
 - Many catalog numbers for gear and target brightness are typical values or estimates, not measurements.
 - The app has no login and is public through DSM's reverse proxy. `app/access.py` wraps the whole app and lets only a short list through from outside the home subnet. New routes are shut from outside by default, and `tests/test_access.py` checks every route. Never widen the list, trust a new header or turn on uvicorn's proxy headers without asking.
+- `POST /api/public/here` is the only thing a visitor can send. `access.py` caps its size, `public.Limit` caps how often, and the position must never be saved, logged or put in an address.
 - `app/public.py` builds the outside answer from rounded facts. Never add locations, site names, gear, times to the minute or log data to it.
 
 ## Ideas, not started

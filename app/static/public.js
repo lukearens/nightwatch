@@ -13,10 +13,37 @@ function draw(d) {
   <ul>${d.targets.map(t => `<li><div class="pic"><img alt="" loading="lazy" src="api/img/${esc(t.id)}?view=thumb"></div><div class="txt"><h3>${title(t)}</h3><p class="num">${band(t.dual)}${esc(t.from)} to ${esc(t.to)}${t.clear != null ? `, ${hrs(t.clear)} clear` : ''}</p><p>${esc(cap(t.why.join(', ')).replace(/^n\/a$/, ''))}</p></div></li>`).join('')}</ul>` : '<p class="lead">Nothing is well placed tonight.</p>'}`;
   main.querySelectorAll('img').forEach(i => { const on = () => i.classList.add('in'); i.complete && i.naturalWidth ? on() : i.onload = on; i.onerror = () => i.remove(); });
 }
+/* Location is asked for only when the button is pressed, rounded here, and forgotten when the page closes */
+const $ = s => document.querySelector(s), btn = $('#here'), say = $('#say'), about = say.textContent;
+let here = null, sky = 'suburb', shown = 0, turn = 0;
+function place(text) {
+  btn.disabled = false; btn.textContent = here ? 'Back to the usual site' : 'Use my location'; $('#sky').hidden = !here; say.textContent = text ?? (here ? 'Showing tonight where you are.' : about);
+  document.querySelectorAll('[data-sky]').forEach(b => b.setAttribute('aria-pressed', b.dataset.sky === sky));
+}
+async function look(pos, dark) {
+  const mine = ++turn; btn.disabled = true; say.textContent = 'Checking the sky there';
+  try {
+    const r = await fetch('api/public/here', { method: 'POST', headers: { 'content-type': 'application/json', 'x-nightwatch': '1' }, body: JSON.stringify({ ...pos, sky: dark }) });
+    const d = await r.json(); if (mine !== turn) return;
+    if (!r.ok) return place(typeof d.detail === 'string' ? d.detail : 'That did not work. Try again in a minute.');
+    here = pos; sky = dark; shown = Date.now(); draw(d); place();
+  } catch { if (mine === turn) place('That did not work. Check your connection and try again.'); }
+}
+btn.onclick = () => {
+  if (here) { here = null; turn++; place(); return load(); }
+  if (!navigator.geolocation || !isSecureContext) return place('Location only works when the address starts with https.');
+  btn.disabled = true; say.textContent = 'Finding you';
+  const near = v => Math.round(v * 10) / 10;
+  navigator.geolocation.getCurrentPosition(p => look({ lat: near(p.coords.latitude), lon: near(p.coords.longitude) }, sky),
+    e => place(e.code === 1 ? 'Location is turned off for this page. You can allow it in your browser settings.' : 'Your location could not be found. Try again in a minute.'), { timeout: 15000, maximumAge: 300000 });
+};
+$('#sky').onclick = e => { const s = e.target.dataset.sky; if (s && s !== sky && !btn.disabled) look(here, s); };
 async function load() {
-  try { const r = await fetch('api/public/tonight'); if (!r.ok) throw 0; draw(await r.json()); }
+  if (here) return Date.now() - shown > 6e5 ? look(here, sky) : undefined;
+  const mine = ++turn;
+  try { const r = await fetch('api/public/tonight'); if (!r.ok) throw 0; const d = await r.json(); if (mine === turn) draw(d); }
   catch { if (main.querySelector('.wait')) main.innerHTML = '<p class="wait">Tonight could not be loaded. Try again in a minute.</p>'; }
 }
-load();
+place(); load();
 /* Back on the home network, the same address opens the full app */
 document.addEventListener('visibilitychange', async () => { if (document.hidden) return; try { if (!location.pathname.endsWith('public.html') && (await (await fetch('api/access')).json()).view === 'home') location.reload(); else load(); } catch {} });

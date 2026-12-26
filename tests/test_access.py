@@ -49,7 +49,7 @@ def test_reads_the_route_table(tmp_path):
     assert access.routes(tmp_path / "none") == (None, set())
 
 def test_every_route_is_shut_from_outside(net):
-    allowed = {("GET", "/api/public/tonight"), ("GET", "/api/health"), ("GET", "/api/img/{tid}")}
+    allowed = {("GET", "/api/public/tonight"), ("GET", "/api/health"), ("GET", "/api/img/{tid}"), ("POST", "/api/public/here")}
     seen = 0
     for r in main.app.routes:
         for m in getattr(r, "methods", None) or ():
@@ -83,6 +83,63 @@ def test_visitor_answer_has_nothing_private(net):
     assert set(body) == {"night", "status", "title", "clear", "cloud", "stretch_cloud", "stretch", "notes", "dark", "moon", "seeing", "transparency", "hours", "targets"}
     assert 0 < len(body["targets"]) <= 12
     assert set(body["targets"][0]) == {"id", "name", "cat", "kind", "dual", "score", "clear", "from", "to", "why"}
+
+@pytest.fixture
+def here(net, monkeypatch):
+    """Ask for tonight at a position, as a visitor. `calls` lists what was sent to the weather services."""
+    calls, up = [], {"ok": True}
+    def reply(q):
+        calls.append(q.url)
+        return httpx.Response(200, json={**METEO, "timezone": "America/Denver", "elevation": 1604.4}) if up["ok"] and "open-meteo" in q.url.host else httpx.Response(500)
+    main.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(main, "HERE", {"wx": {}, "body": {}}); monkeypatch.setattr(main, "HERE_LOCK", asyncio.Lock()); monkeypatch.setattr(main, "HERE_LIMIT", public.Limit())
+    def go(lat=43.8765, lon=-103.4567, sky="suburb", real=OUT, **k):
+        c = TestClient(main.app, client=("127.0.0.1", 1), raise_server_exceptions=False)
+        return c.post("/api/public/here", **{"json": {"lat": lat, "lon": lon, "sky": sky}, "headers": {"x-real-ip": real, "x-forwarded-for": real, "x-nightwatch": "1"}, **k})
+    go.calls, go.up = calls, up
+    return go
+
+def test_here_answers_with_the_limited_view(here, caplog):
+    before = {p.name for p in main.DATA.rglob("*")}
+    with caplog.at_level("INFO"): r = here()
+    assert r.status_code == 200 and set(r.json()) == set(dsm(OUT, path="/api/public/tonight").json())
+    s = main.load_settings()
+    private = [x["name"] for x in s["sites"]] + [str(x[k]) for x in s["sites"] for k in ("lat", "lon")] + [s["gear"]["name"], "43.9", "103.5", "denver"]
+    assert [w for w in private if w.lower() in r.text.lower()] == []
+    # Only the rounded position leaves the NAS, and it is neither saved nor logged, also when a service fails
+    sent = [u for u in here.calls if u.params.get("ac") == "0" or u.params.get("timezone") == "auto"]
+    assert len(sent) == 2 and all((u.params.get("latitude") or u.params.get("lat"), u.params.get("longitude") or u.params.get("lon")) == ("43.9", "-103.5") for u in sent)
+    assert "7Timer failed" in caplog.text and "43." not in caplog.text and "103." not in caplog.text
+    assert not [n for n in {p.name for p in main.DATA.rglob("*")} - before if "43." in n]
+
+def test_here_reuses_answers_and_sky_changes_targets(here):
+    first = here().json(); n = len(here.calls)
+    assert here(43.91, -103.49).json() == first and len(here.calls) == n        # the same rounded spot
+    dark = here(sky="dark").json(); assert len(here.calls) == n and dark["hours"] == first["hours"] and dark["targets"] != first["targets"]
+
+def test_here_limits(here, monkeypatch):
+    monkeypatch.setattr(main, "HERE_LIMIT", public.Limit(each=2, total=3))
+    assert [here(lat=x).status_code for x in (10, 11, 12)] == [200, 200, 429] and here(lat=10).status_code == 200
+    assert here(lat=13, real="1.1.1.1").status_code == 200 and here(lat=14, real="9.9.9.9").status_code == 429
+    clock = main.time.monotonic; monkeypatch.setattr(public.time, "monotonic", lambda: clock() + 3700)
+    assert here(lat=15).status_code == 200
+    scope = lambda a: {"client": ("127.0.0.1", 1), "headers": [(b"x-real-ip", a.encode()), (b"x-forwarded-for", a.encode())]}
+    assert access.visitor(scope("2606:4700::1")) == access.visitor(scope("2606:4700::ffff:2")) != access.visitor(scope("2606:4700:0:1::1"))
+
+def test_here_refuses_anything_odd(here):
+    head = {"x-real-ip": OUT, "x-forwarded-for": OUT, "x-nightwatch": "1", "content-type": "application/json"}
+    assert here(lat=95).status_code == here(sky="moon").status_code == here(content=b'{"lat":NaN,"lon":1}', json=None, headers=head).status_code == 422
+    assert here(content=b" " * 201, json=None, headers=head).status_code == 403                    # too big
+    assert here(content=iter([b'{"lat":1,"lon":1}']), json=None, headers=head).status_code == 403  # size not stated
+    assert here(headers={k: v for k, v in head.items() if k != "x-nightwatch"}).status_code == 403
+    assert dsm(OUT, path="/api/public/here").status_code == 403 and not here.calls
+    here.up["ok"] = False
+    assert here().status_code == 503
+    here.up["ok"] = True
+    assert here().status_code == 200        # a failure is not kept
+
+def test_here_near_the_poles(here):
+    for lat in (-89, -65, 0, 65, 89): assert here(lat=lat).status_code == 200, lat
 
 def test_clear_hours_agree():
     from datetime import date

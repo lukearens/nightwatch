@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio, json, logging, math, time
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import httpx
 
 log = logging.getLogger("nightwatch.weather")
@@ -113,6 +114,24 @@ async def get(site, data_dir: Path, client: httpx.AsyncClient, force=False):
         out["tried"] = now
         path.write_text(json.dumps(out))
         return out
+
+async def passing(lat, lon, client: httpx.AsyncClient):
+    """Forecast for a visitor's rounded position, with its height and time zone. Nothing is written to disk, and errors
+    are logged by kind only, since their text would hold the position."""
+    async def meteo():
+        r = await client.get("https://api.open-meteo.com/v1/forecast", params={
+            "latitude": lat, "longitude": lon, "hourly": ",".join(FIELDS),
+            "timeformat": "unixtime", "timezone": "auto", "wind_speed_unit": "kmh", "forecast_days": 3, "past_days": 1})
+        r.raise_for_status(); js = r.json(); ZoneInfo(js["timezone"])
+        return {"hours": parse_open_meteo(js), "tz": js["timezone"], "elev": min(max(float(js.get("elevation") or 0), -450), 6000)}
+    async def seeing():
+        r = await client.get("https://www.7timer.info/bin/astro.php", params={"lon": lon, "lat": lat, "ac": 0, "unit": "metric", "output": "json"})
+        r.raise_for_status(); return parse_7timer(r.json())
+    got, sky = await asyncio.gather(meteo(), seeing(), return_exceptions=True)
+    for name, v in (("Open-Meteo", got), ("7Timer", sky)):
+        if isinstance(v, BaseException): log.warning("%s failed for a visitor: %s", name, type(v).__name__)
+    if isinstance(got, BaseException): return None
+    return {**got, "sky": [] if isinstance(sky, BaseException) else sky}
 
 def cloudy(h): return h["cloud"] > CLEAR or (h["precip"] or 0) >= 30
 def gusty(h, limit): return (h["gust"] or 0) > limit
