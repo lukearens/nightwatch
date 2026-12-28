@@ -71,7 +71,7 @@ Click a target in the sky, the list or the suggested run to focus it everywhere.
 
 The weather under the timeline lines up with it hour by hour. Click an hour to move the whole page to that time.
 
-Each bar under the hours covers the whole time a target is well placed. The bright part is when to shoot it in the suggested run. A star marks the prime target, the best pick of the night, which gets the main slot. Bars with no bright part are the next best targets for the same hours. Bars that overlap are stacked, and ones that do not share a row.
+Each bar under the hours covers the whole time a target is well placed. The bright part is when to shoot it in the suggested run. A star marks the prime target, the best pick of the night, which gets the main slot. Bars with no bright part are the next best targets for the same hours. Bars that overlap are stacked, and ones that do not share a row. Targets that would be tiny in your frame, under 8% of its width or height, are never suggested, so late hours can stay open when nothing bigger is up. They stay in the list with a low score, and you can still pick them yourself.
 
 Under the verdict, one line gives the earliest time you can expect to polar align, and the first target to schedule with its start time, so you can set up early and leave it to run. The polar align time is an estimate of when a short exposure (2 seconds, or 10 if it has to be) with your scope, camera and filter shows about 20 stars against the twilight and the site's sky brightness, which is what plate solving needs. A narrow filter or a small field pushes it later, and so do clouds and haze.
 

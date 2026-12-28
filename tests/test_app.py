@@ -535,3 +535,11 @@ def test_merged_targets_keep_their_history(client):
     m.init_db()
     t = by(client.get("/api/tonight").json()["targets"])
     assert t["ngc281"]["flag"] == "favorite" and t["spaghetti-nebula-simeis-147"]["logged"] == 2
+
+def test_tiny_targets_are_not_suggested():
+    d = date(2027, 4, 8); ng = e.site_night(HOME, d); s = with_extras(); res = e.evaluate(s, HOME, d); r = by(res)       # dual-band in spring, when little else is up
+    owl = next(t["id"] for t in e.TARGETS if t["name"] == "Owl Nebula"); assert r[owl]["hours"] > 4 and r[owl]["fits_filter"] and r[owl]["score"] < 20
+    seq = e.sequence(res, ng); assert seq and all(r[x["id"]]["frame"]["fill"] >= e.TINY for x in seq + e.alternates(res, ng, seq))
+    assert any(x["id"] == owl for x in e.sequence(res, ng, picks={owl}))       # the owner can still choose one
+    long = by(e.evaluate({**s, "gear": {**s["gear"], "focal": 2800, "aperture": 280}}, HOME, d)); assert long[owl]["frame"]["fill"] > e.TINY and long[owl]["score"] > 2 * r[owl]["score"]
+    small = [{"frame": {"fill": .01}}]; assert e.big_enough(small) == small       # a very wide lens still gets something

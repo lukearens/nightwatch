@@ -204,6 +204,8 @@ def combine_dual(rha, ro3):
 def is_dual(t):
     return bool(t["ha"] or t["o3"])
 
+TINY = 0.08              # smaller than this share of the frame is not worth a night with this rig
+
 def framing(t, gear):
     o = optics(gear)
     W, H, w, h = o["fov_w"], o["fov_h"], t["w"], t["h"]
@@ -230,8 +232,8 @@ def framing(t, gear):
     tall = angle < 45 or angle > 135
     up = (angle - 180 if angle > 135 else angle) if tall else angle - 90      # position angle of the top of the picture
     score = float(np.interp(math.log10(max(fill, 0.003)),
-                            np.log10([0.003, 0.02, 0.05, 0.12, 0.25, 0.4, 1.0, 1.4, 2.2, 4, 7]),
-                            [0.05, 0.12, 0.3, 0.55, 0.85, 1, 1, 0.8, 0.55, 0.3, 0]))
+                            np.log10([0.003, 0.02, 0.05, TINY, 0.12, 0.25, 0.4, 1.0, 1.4, 2.2, 4, 7]),
+                            [0.005, 0.03, 0.12, 0.35, 0.55, 0.85, 1, 1, 0.8, 0.55, 0.3, 0]))
     return {"fill": round(fill, 3), "score": score, "panels": [px, py], "mosaic": px * py > 1,
             "angle": angle, "tall": tall, "up": up, "level_fill": round(tight(90), 3)}
 
@@ -453,7 +455,7 @@ def reasons(r, site, settings, illum):
     if not r["fits_filter"]: out.append("better without a filter" if not r["dual"] or r["filter_id"] == "none" else f"needs the {r['filter']}")
     if f["score"] == 0: out.append("far bigger than this frame")
     elif f["mosaic"]: out.append(f"needs a {f['panels'][0]}x{f['panels'][1]} mosaic")
-    elif f["fill"] < 0.08: out.append("tiny in this frame")
+    elif f["fill"] < TINY: out.append("tiny in this frame")
     elif f["fill"] >= 0.4: out.append("fills the frame well")
     if r["logged"]: out.append(f"{r['logged']:g} h already logged")
     if r["season"] == "closing": out.append("season is closing")
@@ -470,6 +472,10 @@ def reasons(r, site, settings, illum):
     if r["season"] == "rising": out.append("better next month")
     return out[:3]
 
+def big_enough(rows):
+    """Leave out what is tiny in this frame, unless that is all there is, as with a very wide lens. The owner can still pick those."""
+    return [r for r in rows if r["frame"].get("fill", 1) >= TINY] or rows
+
 def _openings(results, ng, block):
     """The stretch of night worth planning, and the targets with at least 90 minutes in it, best first."""
     dark = _runs(ng["sun"] < -14)
@@ -477,8 +483,8 @@ def _openings(results, ng, block):
     a, b = float(ng["unix"][dark[0][0]]), float(ng["unix"][dark[0][1]])
     if block and block[1] - block[0] >= 5400:   # stay inside the clear stretch
         a, b = max(a, block[0] - 1800), min(b, block[1] + 1800)
-    return a, b, [r for r in results if r["fits_filter"] and r["hours"] >= 1.5 and r["flag"] not in ("hidden", "done")
-                  and min(b, r["end"]) - max(a, r["start"]) >= 5400]
+    return a, b, big_enough([r for r in results if r["fits_filter"] and r["hours"] >= 1.5 and r["flag"] not in ("hidden", "done")
+                  and min(b, r["end"]) - max(a, r["start"]) >= 5400])
 
 NEAR_PICK = 1.25         # how much a neighbor of one of the owner's picks gains when filling the rest of the night
 

@@ -308,8 +308,7 @@ async def outlook(site: Optional[str] = None):
             d = d0 + timedelta(days=i)
             ev = engine.events(engine.site_night(st, d))
             top = {}
-            for r in engine.evaluate(s, st, d, None, logged, flags):
-                if r["flag"] in ("hidden", "done"): continue
+            for r in engine.big_enough([r for r in engine.evaluate(s, st, d, None, logged, flags) if r["flag"] not in ("hidden", "done")]):
                 top.setdefault("dual" if r["dual"] else "broad", {k: r[k] for k in ("id", "ref", "name", "cat", "kind", "score", "filter")})
                 if len(top) == 2: break
             out.append({"day": d.isoformat(), "events": ev, "verdict": weather.verdict(wx, ev, s["gear"]["gust_limit"]), "top": top})
@@ -335,7 +334,7 @@ async def compare(day: Optional[date] = None):
             known = hours is not None
             if not known: hours = ev["dark_hours"]
             gain = engine.speed_gain(res, base)
-            best = next((r for r in res if r["fits_filter"] and r["flag"] not in ("hidden", "done") and r["score"] > 0), None)
+            best = next(iter(engine.big_enough([r for r in res if r["fits_filter"] and r["flag"] not in ("hidden", "done") and r["score"] > 0])), None)
             rows.append({"id": x["id"], "name": x["name"], "bortle": x["bortle"], "sqm": x["sqm"], "tz": x["tz"],
                          "drive_min": x.get("drive_min"), "notes": x.get("notes", ""), "verdict": v, "events": ev,
                          "hours": hours, "known": known, "gain": gain, "worth": round(hours * (gain["all"] or 0), 1),

@@ -45,7 +45,7 @@ def tonight(settings, site, day, wx):
     say = {"gust": lambda n: f"Gusts reach {mph(n)} mph.", "dew": lambda n: "Dew or frost is likely.", "cold": lambda n: f"It drops to {F(n)}°F."}
     sky = [x for x in wx["sky"] if dark(x["t"])]
     mid = lambda k: WORDS(sorted(q)[len(q) // 2]) if (q := [x[k] for x in sky if x[k]]) else None
-    picks = [r for r in engine.evaluate(s, site, day, wx) if r["fits_filter"] and r["score"] > 0 and r["hours"] >= 1][:LIMIT]
+    picks = engine.big_enough([r for r in engine.evaluate(s, site, day, wx) if r["fits_filter"] and r["score"] > 0 and r["hours"] >= 1])[:LIMIT]
     block = v.get("block")
     return {
         "night": f"{day:%A, %B} {day.day}", "status": v["status"], "title": v["title"],
