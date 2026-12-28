@@ -246,4 +246,4 @@ form.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
  .field>*,.filters input,.filters select{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:.01ms!important}}
-.who-in{flex:1;min-width:0;padding:8px 0}.who-in span{color:var(--dim);font-size:14px}#away .pw{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;margin:14px 0 10px}#away .faint{color:var(--dim);font-size:14px}#away #off{margin-top:16px}@media(max-width:600px){#away .pw{grid-template-columns:1fr}}
+.who-in{flex:1;min-width:0;padding:8px 0}.who-in span{color:var(--dim);font-size:14px}#away .pw{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;margin:14px 0 10px}#away .faint{color:var(--dim);font-size:14px}#away #off,#away #out{margin-top:16px}#away .pw:has([name=c]){grid-template-columns:1fr 1fr}#away .pw:has([name=c]) .field:first-of-type{grid-column:1/-1}@media(max-width:600px){#away .pw,#away .pw:has([name=c]){grid-template-columns:1fr}}

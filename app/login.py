@@ -1,4 +1,4 @@
-"""One password for using the full app away from home. It can only be set at home.
+"""One password for using the full app away from home. It is set at home, or with app/newpassword.py on the NAS.
 
 A browser that signs in holds a random key in a cookie, and only a hash of it is stored. Wrong guesses are limited for
 each visitor and for everyone together. Being locked out never affects home or devices already signed in.
@@ -61,6 +61,7 @@ def _secure(request):
 
 class Password(BaseModel):
     password: str = Field(min_length=12, max_length=128)
+    current: str = Field("", max_length=128)
 class SignIn(BaseModel):
     password: str = Field(max_length=128)
     name: str = Field("Browser", min_length=1, max_length=40)
@@ -74,14 +75,28 @@ def status(request: Request):
         out["sessions"] = query("SELECT id, name, added, used FROM sessions WHERE used>? ORDER BY used DESC", time.time() - UNUSED)
     return out
 
+def store(password, keep=0):
+    """Save a new password and sign out every device but `keep`."""
+    salt = secrets.token_bytes(16)
+    with _one: h = _slow(password, salt)
+    query("INSERT INTO password VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET salt=excluded.salt, hash=excluded.hash", salt, h)
+    query("DELETE FROM sessions WHERE id<>?", keep); log.info("the password was set, and other devices signed out")
+
+def check(password, who):
+    """The saved password's row if this is it. Refuses otherwise, and counts the guess."""
+    row = query("SELECT salt, hash FROM password")
+    if not row: raise HTTPException(409, "Sign in is not set up yet. Set a password in Settings at home")
+    if not (mine := TRIES.take(who)): raise HTTPException(429, "Too many tries. Wait 15 minutes to an hour, then try again")
+    with _one: right = hmac.compare_digest(_slow(password, row[0]["salt"]), row[0]["hash"])
+    if not right: log.warning("wrong password from %s", who); raise HTTPException(403, "That password is wrong")
+    TRIES.give_back(mine); return row[0]
+
 @router.put("/api/login/password")
 def set_password(body: Password, request: Request):
-    """Setting or changing it signs every device out."""
-    _home(request); _secure(request)
-    salt = secrets.token_bytes(16)
-    with _one: h = _slow(body.password, salt)
-    query("INSERT INTO password VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET salt=excluded.salt, hash=excluded.hash", salt, h)
-    query("DELETE FROM sessions"); log.info("the password was set, and every device signed out")
+    """At home, or on a signed in device that also gives the current password, so a borrowed phone cannot take over."""
+    w = _who(request); _secure(request)
+    if w["home"]: store(body.password)
+    else: check(body.current, w["visitor"]); store(body.password, keep=w["device"]["id"])
     return {"ok": True}
 
 @router.delete("/api/login/password")
@@ -97,17 +112,11 @@ def end_session(sid: int, request: Request):
 @router.post("/api/login", status_code=201)
 def sign_in(body: SignIn, request: Request, response: Response):
     """The one way in from outside. access.py lets it through and caps its size."""
-    _secure(request); w = _who(request)
-    row = query("SELECT salt, hash FROM password")
-    if not row: raise HTTPException(409, "Sign in is not set up yet. Set a password in Settings at home")
-    if not (mine := TRIES.take(w["visitor"])): raise HTTPException(429, "Too many tries. Wait 15 minutes to an hour, then try again")
-    with _one: right = hmac.compare_digest(_slow(body.password, row[0]["salt"]), row[0]["hash"])
-    if not right: log.warning("wrong password from %s", w["visitor"]); raise HTTPException(403, "That password is wrong")
-    TRIES.give_back(mine)
+    _secure(request); w = _who(request); row = check(body.password, w["visitor"])
     key, now = secrets.token_urlsafe(32), time.time()
     if w["device"]: query("DELETE FROM sessions WHERE id=?", w["device"]["id"])
     # Tied to the password just checked, in case it is changed at this very moment
-    query("INSERT INTO sessions(name, key, added, used) SELECT ?,?,?,? FROM password WHERE hash=?", body.name, _hash(key), now, now, row[0]["hash"])
+    query("INSERT INTO sessions(name, key, added, used) SELECT ?,?,?,? FROM password WHERE hash=?", body.name, _hash(key), now, now, row["hash"])
     response.headers["Set-Cookie"] = cookie(key); log.info("%r signed in from %s", body.name, w["visitor"])
     return {"ok": True}
 

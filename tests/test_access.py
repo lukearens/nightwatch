@@ -206,3 +206,14 @@ def test_wrong_passwords_lock_out(away, monkeypatch):
     assert away.sign(real="9.9.9.9", proto="http").status_code == 400 and away.sign(real="9.9.9.9", **{"x-nightwatch": "0"}).status_code == 403
     assert away.sign("x" * 800, real="9.9.9.9").status_code == 403 and away.sign("é" * 100, real="9.9.9.9").status_code == 403
     monkeypatch.setattr(login, "TRIES", login.Tries(total=3)); assert [away.sign("no", real=f"9.9.9.{i}").status_code for i in range(4)] == [403] * 3 + [429]
+
+def test_changing_the_password_away_needs_the_current_one(away, capsys):
+    from app import newpassword
+    newpassword.run(); first = re.search(r"(\w{4}-){3}\w{4}", capsys.readouterr().out)[0]
+    key, other = away.key(away.sign(first)), away.key(away.sign(first)); new = "a brand new password"
+    put = lambda cur, **k: away("PUT", "/api/login/password", json={"password": new, "current": cur}, **k).status_code
+    assert put(first) == 403 and put("wrong", key=key) == 403 and put("", key=key) == 403 and away.sign(new).status_code == 403
+    assert put(first, key=key) == 200
+    assert [away("GET", "/api/settings", key=k).status_code for k in (key, other)] == [200, 403]
+    assert [away.sign(p).status_code for p in (first, first, new)] == [403, 403, 429]      # guesses at the current password count too, so that made five
+    assert away.sign(new, real="9.9.9.9").status_code == 201
