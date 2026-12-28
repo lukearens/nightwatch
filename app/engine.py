@@ -352,6 +352,13 @@ MOON_COST, MOON_COST_CLUSTER = .45, .25
 # A target suits a filter if it takes at most this many times longer than with the best filter the rig has
 FILTER_SLACK = 2.5
 
+def rise_set(above, unix, at):
+    """When a target clears this site's horizon and drops behind it again, around step `at`. None at either end means it was
+    already up at noon, or still is at the next noon."""
+    p, q = next(r for r in _runs(above >= 0) if r[0] <= at <= r[1])
+    cross = lambda i: float(unix[i] + (unix[i + 1] - unix[i]) * above[i] / (above[i] - above[i + 1]))
+    return cross(p - 1) if p else None, cross(q) if q < len(above) - 1 else None
+
 def evaluate(settings, site, day, wx=None, logged=None, flags=None):
     logged, flags = logged or {}, flags or {}
     gear = settings["gear"]
@@ -360,7 +367,8 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
     # Every filter on the rig, each with the same night without the Moon to see what moonlight costs
     lit, unlit = sky_parts(site, ng), sky_parts(site, ng, moon=False)
     passes = [(f, *target_rates(gear, f, lit, alt), target_rates(gear, f, unlit, alt)[0]) for f in gear["filters"]]
-    visible = alt >= horizon_alt(site, az)
+    above = alt - horizon_alt(site, az)
+    visible = above >= 0
     sep, glare = separation(ng), moon_glare(ng)
     clear = weather_weight(ng, wx)
     spans = weather.clear_spans(wx, events(ng), gear["gust_limit"])      # the same clear hours the summary counts
@@ -419,6 +427,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
         elif done_h: score *= 1.12
         runs = _runs(use)
         best = max(runs, key=lambda r: r[1] - r[0]) if runs else None
+        rise, sets = rise_set(above[i], ts, best[0]) if best else (None, None)
         peak = int(np.argmax(np.where(dark, alt[i], -99)))
         transit = int(np.argmax(alt[i]))
         moon_up = use & (ng["moon_alt"] > 0)
@@ -432,6 +441,7 @@ def evaluate(settings, site, day, wx=None, logged=None, flags=None):
             "moon_eff": round(moon_eff, 2), "moon_glow": round(glow, 2), "speed": round(speed, 5),
             "start": float(ng["unix"][best[0]]) if best else None,
             "end": float(ng["unix"][best[1]] + STEP_MIN * 60) if best else None,
+            "rise": rise, "set": sets,
             "peak_alt": round(float(alt[i][peak])), "peak_t": float(ng["unix"][peak]),
             "transit": float(ng["unix"][transit]) if use[transit] else None,
             "moon_sep": round(float(sep[i][use].mean())) if use.any() else None,

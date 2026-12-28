@@ -11,7 +11,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const view = $('#view'), sheet = $('#sheet'), app = $('#app');
 const store = { get(k) { try { return localStorage.getItem(k) } catch { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} } };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const S = { data: null, site: store.get('site'), kind: '', q: '', gems: false, mine: false, shown: 14, focus: null, dome: null, tab: '' };
+const S = { data: null, day: null, site: store.get('site'), kind: '', sort: '', q: '', gems: false, mine: false, shown: 14, focus: null, dome: null, tab: '' };
 
 async function api(path, method = 'GET', body) {
   /* Everything but adding a log entry is safe to send twice, so one hiccup gets a quiet second try */
@@ -64,12 +64,14 @@ function nextPic() {
 const picSeen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { picSeen.unobserve(e.target); e.target.closest('.frame') ? picQ.unshift(e.target) : picQ.push(e.target); } nextPic(); }, { rootMargin: '300px', scrollMargin: '300px' });
 function wirePics(root) { $$('img[data-src]', root).forEach(i => picSeen.observe(i)); }
 
-/* Tonight */
+/* Tonight, or another night chosen on the page */
+const nite = () => S.data.ahead ? 'that night' : 'tonight', Nite = () => S.data.ahead ? 'That night' : 'Tonight';
 const span = () => [S.data.events.sunset ?? S.data.t0 + 6 * 3600, S.data.events.sunrise ?? S.data.t0 + 18 * 3600];
 function verdictText(d) {
   const v = d.verdict, e = d.events, b = [];
   if (v.status === 'unknown') b.push('The forecast could not be loaded, so rankings assume a clear sky.');
-  else if (v.status === 'none') b.push('The Sun never gets far enough down tonight.');
+  else if (v.status === 'none') b.push(`The Sun never gets far enough down ${nite()}.`);
+  else if (v.status === 'ahead') b.push('Weather is left out, so everything assumes a clear sky.');
   else {
     b.push(v.block && v.longest >= 1 ? `Best clear stretch runs ${hr(v.block[0])} to ${hr(v.block[1])}, averaging ${v.block_cloud}% cloud.${Math.abs(v.cloud - v.block_cloud) >= 5 ? ` The whole night, dusk to dawn, averages ${v.cloud}%.` : ''}` : `Cloud averages ${v.cloud}% over the whole night.`);
     for (const n of v.notes) b.push(n.k === 'gust' ? `Gusts reach ${mph(n.v)}.` : n.k === 'dew' ? 'Dew or frost is likely, so run the heater.' : `It drops to ${F(n.v)}, so expect stiff cables.`);
@@ -85,10 +87,18 @@ const spark = (t, d) => {
   const all = pts.map(p => `${X(p[0])},${Y(p[1])}`).join(' '), up = pts.filter(p => t.start && p[0] >= t.start && p[0] <= t.end).map(p => `${X(p[0])},${Y(p[1])}`).join(' ');
   return `<svg class="spark" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><polyline points="${all}" fill="none" stroke="#33435a" stroke-width="1.5" vector-effect="non-scaling-stroke"/><polyline points="${up}" fill="none" stroke="#eef2f6" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
 };
-const needs = t => t.need == null ? 'not up tonight' : t.logged ? `${H(t.logged)} logged, ${H(t.need)} goal` : `${t.clear_hours != null ? H(t.clear_hours) + ' clear' : H(t.hours) + ' up'}, needs ${H(t.need)}`;
+const needs = t => t.need == null ? `not up ${nite()}` : t.logged ? `${H(t.logged)} logged, ${H(t.need)} goal` : `${t.clear_hours != null ? H(t.clear_hours) + ' clear' : H(t.hours) + ' up'}, needs ${H(t.need)}`;
+/* By when each clears or drops behind the site's horizon. Up since noon counts as first to rise, and up until noon as last to set.
+   Only good targets are listed, or the first ones would be whatever happens to be low in the west. */
+const goodScore = l => S.q || S.mine ? 0 : Math.max(0, ...l.map(t => t.score)) / 2;
+function byTime(l) {
+  const least = goodScore(l), key = t => !t.start ? 1e12 : S.sort === 'rise' ? t.rise ?? 0 : t.set ?? 1e11;
+  S.least = Math.ceil(least); return l.filter(t => t.pick || t.score >= least).sort((x, y) => key(x) - key(y) || y.score - x.score);
+}
+const upDown = t => !t.start ? `not up ${nite()}` : t.rise == null && t.set == null ? 'Never sets' : t.rise == null ? `Up until ${clock(t.set)}` : t.set == null ? `Up from ${clock(t.rise)}` : `Up ${clock(t.rise)} to ${clock(t.set)}`;
 function matches() {
   const q = S.q.trim().toLowerCase().replace(/\s+/g, '');
-  const rank = t => t.pick ? 0 : byPick(t) ? 1 : 2, order = l => q ? l : l.sort((x, y) => rank(x) - rank(y));     // picks, then what goes well with them, then by score
+  const rank = t => t.pick ? 0 : byPick(t) ? 1 : 2, order = l => S.sort ? byTime(l) : q ? l : l.sort((x, y) => rank(x) - rank(y));     // picks, then what goes well with them, then by score
   return order(S.data.targets.filter(t => (q || (t.hours > 0 && (t.pick || (t.fits_filter && t.score > 0 && t.flag !== 'hidden'))))
     && (!S.kind || (S.kind === 'cluster' ? /cluster|globular/.test(t.kind) : S.kind === 'nebula' ? /emission|snr|planetary/.test(t.kind) : S.kind === 'dust' ? /reflection|dark/.test(t.kind) : S.kind === 'wide' ? t.kind === 'milky way' : t.kind === S.kind))
     && (!S.gems || !t.show) && (!S.mine || t.flag === 'favorite') && (!q || (t.cat + ' ' + t.name + kindName(t.kind)).toLowerCase().replace(/\s+/g, '').includes(q))));
@@ -110,7 +120,7 @@ function markFocus() {
 /* One focused target, shared by the sky, the list and the timeline. It stays while the night plays. */
 function focusTarget(id, scroll) {
   S.focus = id; const at = id ? matches().findIndex(t => t.id === id) : -1;
-  if (at > S.shown) { S.shown = at + 5; renderList(); } else markFocus();
+  if (at >= S.shown + (S.q || S.sort ? 0 : 1)) { S.shown = at + 5; renderList(); } else markFocus();
   if (!scroll || at < 0 || stacked.matches) return;
   const el = $(`.rest [data-id="${id}"]`), r = el?.getBoundingClientRect(), v = view.getBoundingClientRect();
   if (r && (r.top < v.top + 8 || r.bottom > v.bottom - 8)) view.scrollBy({ top: (r.top + r.bottom - v.top - v.bottom) / 2, behavior: calm ? 'auto' : 'smooth' });
@@ -130,12 +140,12 @@ const turnNote = () => {
   const l = S.data.sequence, at = id => S.data.targets.find(x => x.id === id);
   const all = l.slice(1).map((s, i) => { const t = at(s.id), x = turnFor(t, at(l[i].id)); return x && `At ${clock(s.start)}, turn it ${x.to} for ${nick(t)}${x.stay ? ', or leave it as it is for a tighter fit' : ''}.`; }).filter(Boolean);
   if (!all.length) return ''; const f = at(l[0].id).frame.angle;
-  return `<b>Camera angle changes tonight.</b> Start with it ${f === 90 ? 'level' : f === 0 ? 'upright' : `at ${f}°`} for ${esc(nick(at(l[0].id)))}. ${esc(all.join(' '))} Shoot new flats after each turn.`;
+  return `<b>Camera angle changes ${nite()}.</b> Start with it ${f === 90 ? 'level' : f === 0 ? 'upright' : `at ${f}°`} for ${esc(nick(at(l[0].id)))}. ${esc(all.join(' '))} Shoot new flats after each turn.`;
 };
 /* When to shoot a pick, and what to switch to when it is done */
 const planFor = t => {
   if (!t.pick) return ''; const l = S.data.sequence, i = l.findIndex(s => s.id === t.id), next = l[i + 1];
-  if (i < 0) return t.hours > 0 ? 'It is not up long enough tonight to fit the plan.' : 'It is not up in the dark tonight.';
+  if (i < 0) return t.hours > 0 ? `It is not up long enough ${nite()} to fit the plan.` : `It is not up in the dark ${nite()}.`;
   const n = next && S.data.targets.find(x => x.id === next.id);
   return `Shoot ${clock(l[i].start)} to ${clock(l[i].end)}.${n ? ` Then switch to ${nick(n)}${next.start - l[i].end > 900 ? ` at ${clock(next.start)}` : ''}.${turnFor(n, t) ? ` ${turnText(n, t)}` : ''}` : ''}`;
 };
@@ -148,11 +158,11 @@ const company = (t, most = 2) => {
   return [a.length ? `${list(a)} in the same frame` : '', b.length ? `${list(b)} nearby` : ''].filter(Boolean);
 };
 const rowHTML = (t, i) => `<button class="row in" style="--i:${Math.min(i, 14)}" data-id="${t.id}"><div class="pic">${pic(t, 'thumb', 60, 60)}</div>
- <div>${prime(t)}<h3>${title(t)}</h3><div class="meta num">${band(t)}<span>${needs(t)}</span></div><div class="why">${esc([...company(t, 1), ...t.why].join(', ') || kindName(t.kind))}</div>${LIVE}</div>
+ <div>${prime(t)}<h3>${title(t)}</h3><div class="meta num ${S.sort ? 'wrap' : ''}">${band(t)}<span>${S.sort ? upDown(t) : needs(t)}</span></div><div class="why">${esc([...company(t, 1), ...t.why].join(', ') || kindName(t.kind))}</div>${LIVE}</div>
  ${spark(t, S.data)}<div class="score num" title="Score out of 100" aria-label="Score ${Math.round(t.score)} out of 100">${Math.round(t.score)}</div></button>`;
-const listHead = () => { const [a, b] = span(), near = t => Math.round(t / 3600) * 3600; return `<div class="lhead num"><span>The white part of each line is when to shoot</span><div><b>Height<em> in sky</em></b><span><i>${hr(near(a))}</i><i>${hr(near(b))}</i></span></div><b class="sc">Score</b></div>`; };
+const listHead = () => { const [a, b] = span(), near = t => Math.round(t / 3600) * 3600; return `<div class="lhead num"><span>${S.sort ? `Times are for ${S.data.site.horizon.length ? 'the horizon you traced' : `${S.data.site.min_alt}° up`} at ${esc(S.data.site.name)}.${S.least ? ` Only targets scoring ${S.least} or more.` : ''}` : 'The white part of each line is when to shoot'}</span><div><b>Height<em> in sky</em></b><span><i>${hr(near(a))}</i><i>${hr(near(b))}</i></span></div><b class="sc">Score</b></div>`; };
 function renderList() {
-  const all = matches(), box = $('#list'), plain = !S.q && all.length;
+  const all = matches(), box = $('#list'), plain = !S.q && !S.sort && all.length;
   const hero = plain ? all[0] : null, rest = hero ? all.slice(1) : all;
   $('#hero').innerHTML = hero ? `<button class="hero" data-id="${hero.id}"><div class="pic">${pic(hero, 'frame', 120, 66)}</div><div class="shade"></div><div class="cap">${prime(hero)}<h2>${title(hero)}</h2><p class="num">${band(hero)} ${esc(hero.filter)}, ${hr(hero.start)} to ${hr(hero.end)}. ${needs(hero)}.</p>${hero.pick || company(hero).length ? `<p class="co">${esc([planFor(hero), company(hero).join('. ')].filter(Boolean).join(' '))}</p>` : ''}${LIVE}</div></button>` : '';
   const turn = $('#turn'); turn.innerHTML = turnNote(); turn.hidden = !turn.innerHTML;
@@ -163,7 +173,7 @@ function renderList() {
   const out = S.data.targets.filter(t => !t.fits_filter && t.score > 0 && t.hours > 0 && !['hidden', 'done'].includes(t.flag)), top = out[0], n = $('#fnote'); n.hidden = !top || !!S.q;
   if (top) n.textContent = `${out.length} ${out.length === 1 ? 'target is' : 'targets are'} left out because ${out.length === 1 ? 'it needs' : 'they need'} a different filter. The best is ${top.name.replace(/ \(.*/, '')}, which scores ${Math.round(top.score)} ${top.filter_id === 'none' ? 'without a filter' : `with the ${top.filter}`}.`;
   wirePics($('.rest'));
-  S.dome?.setTargets(all.slice(0, 24)); markFocus();
+  S.dome?.setTargets((S.sort ? [...all].sort((x, y) => y.score - x.score) : all).slice(0, 24)); markFocus();
 }
 /* Weather drawings. The forecast's own code decides rain, snow, fog and storms; cloud cover decides the rest. */
 const WX = { clear: 'Clear', partly: 'Partly cloudy', cloudy: 'Overcast', fog: 'Fog', rain: 'Rain', snow: 'Snow', storm: 'Thunderstorm' };
@@ -245,7 +255,7 @@ function timeline(d) {
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
   <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div>${hourly(d)}
   ${seq ? `<div class="tl-seq" data-rows="${rows.length}" style="--n:${rows.length}">${seq}</div>` : ''}${models(d)}
-  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run. ' + [d.sequence.some(s => s.pick) ? 'The flag marks your picks.' : '', d.sequence.some(s => s.prime && !s.pick && !s.near) ? 'The star marks the prime target, tonight\'s best.' : ''].filter(Boolean).join(' ') : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
+  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : d.ahead ? 'Weather is left out when you plan another night.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run. ' + [d.sequence.some(s => s.pick) ? 'The flag marks your picks.' : '', d.sequence.some(s => s.prime && !s.pick && !s.near) ? 'The star marks the prime target, the best of the night.' : ''].filter(Boolean).join(' ') : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
 function setTime(u, instant) {
@@ -280,21 +290,43 @@ async function toggleFilter(id) {
   try { await api(`api/rig/${g.id}/filters`, 'PUT', { on }); compareCache = {}; await load(); } catch (e) { toast(e.message); }
   toggling = false; if (S.tab === 'tonight') { renderTonight(); $(`#ff [data-f="${id}"]`)?.focus({ preventScroll: true }); }
 }
+/* Choosing another night */
+const shift = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10), DAYS = 5 * 366;
+const dayName = day => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', ...(day.slice(0, 4) === S.data.tonight.slice(0, 4) ? {} : { year: 'numeric' }) });
+const dayBar = d => { const arrow = p => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${p}"/></svg>`;
+  return `<div class="days num" role="group" aria-label="Night to plan"><button id="day-1" aria-label="Night before" ${d.ahead ? '' : 'disabled'}>${arrow('M12 5l-5 5 5 5')}</button><label><span>${d.ahead ? dayName(d.day) : `Tonight, ${dayName(d.day).replace(/^\w+, /, '')}`}</span><input type="date" id="day" aria-label="Choose a night" value="${d.day}" min="${d.tonight}" max="${shift(d.tonight, DAYS)}"></label><button id="day1" aria-label="Next night">${arrow('M8 5l5 5-5 5')}</button>${d.ahead ? '<button id="day0">Back to tonight</button>' : ''}</div>`; };
+async function goDay(day, from) {
+  if (!/^\d{4}-/.test(day) || day < S.data.tonight || day > shift(S.data.tonight, DAYS)) return;
+  const old = S.data.day, t0 = S.data.t0, want = S.day = day === S.data.tonight ? null : day; if (day === old) return;
+  $('.days').classList.add('busy'); $('.days span').textContent = dayName(day);
+  try { await load(); } catch (e) { if (S.day === want) { S.day = S.data.ahead ? S.data.day : null; toast(e.message); if (S.tab === 'tonight') renderTonight(); } return; }
+  if (S.day !== want || S.tab !== 'tonight') return;
+  S.t += S.data.t0 - t0; S.shown = 14; renderTonight(); ($(`#${from}:not(:disabled)`) || $('#day')).focus({ preventScroll: true });       // the same time of night
+}
+function wireDays() {
+  const i = $('#day'), step = n => () => goDay(shift(S.day || S.data.tonight, n), n < 0 ? 'day-1' : 'day1');
+  $('#day-1').onclick = step(-1); $('#day1').onclick = step(1); if ($('#day0')) $('#day0').onclick = () => goDay(S.data.tonight, 'day1');
+  i.onclick = () => { try { i.showPicker(); } catch {} };
+  /* An iPhone reports every tap in its calendar, so wait until that closes */
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  i[ios ? 'onblur' : 'onchange'] = () => { if (i.value && i.value !== S.data.day) goDay(i.value, 'day'); };
+}
 function renderTonight() {
   const d = S.data, e = d.events, keep = view.scrollTop, was = S.t, again = !!$('.tonight');
   const next = e.moonrise && e.moonrise > e.sunset && e.moonrise < e.sunrise ? `rises ${hr(e.moonrise)}` : e.moonset && e.moonset > e.sunset && e.moonset < e.sunrise ? `sets ${hr(e.moonset)}` : e.illum > .5 ? 'up all night' : 'stays down';
   play(false); S.dome?.destroy(); S.dome = null;
   view.innerHTML = `<div class="tonight"><section class="stage" aria-label="Sky tonight"><div class="dome"><canvas role="img" aria-label="Map of the sky overhead showing suggested targets. The same targets are in the list."></canvas></div><button id="fcard" hidden></button>
    <div class="clock"><button class="play" aria-label="Play the night">${PLAY}</button><time class="num"></time><div class="now"><div class="now-wx"></div><div class="cond num"></div></div></div><div class="timeline">${timeline(d)}</div></section>
-   <section class="side"><div class="verdict"><h1><i class="state ${d.verdict.status}"></i>${esc(d.verdict.title)}</h1><p>${esc(verdictText(d))}</p>
-   <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>Clear</dt><dd>${d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl>${e.polar_align ? `<p class="polar num"><b>Polar align from about ${clock(Math.round(e.polar_align / 300) * 300)}</b>${d.sequence.length ? `, then schedule ${esc(nick(d.targets.find(t => t.id === d.sequence[0].id)))} to start at <b>${clock(d.sequence[0].start)}</b>` : ', once the first stars are out'}.</p>` : ''}</div>
+   <section class="side"><div class="verdict">${dayBar(d)}<h1><i class="state ${d.verdict.status}"></i>${esc(d.verdict.title)}</h1><p>${esc(verdictText(d))}</p>
+   <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>${d.ahead ? 'Dark for' : 'Clear'}</dt><dd>${d.ahead ? H(e.dark_hours) : d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl>${e.polar_align ? `<p class="polar num"><b>Polar align from about ${clock(Math.round(e.polar_align / 300) * 300)}</b>${d.sequence.length ? `, then schedule ${esc(nick(d.targets.find(t => t.id === d.sequence[0].id)))} to start at <b>${clock(d.sequence[0].start)}</b>` : ', once the first stars are out'}.</p>` : ''}</div>
    <dl class="wx-sum num" aria-label="Weather while it is dark">${weatherSummary(d)}</dl>
    <div class="rest"><p class="turn" id="turn" hidden></p><div id="hero"></div><div class="filters">${d.gear.filters.length > 1 ? `<div class="fset ${d.gear.wheel ? '' : 'one'}" id="ff" role="group" aria-label="${d.gear.wheel ? 'Filters in the wheel' : 'Filter on the camera'}">${d.gear.filters.map(f => `<button data-f="${f.id}" aria-pressed="${f.on}"><i aria-hidden="true"></i>${esc(f.name)}</button>`).join('')}</div>` : ''}
    <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+   <select id="sort" aria-label="Sort targets">${[['', 'Best score'], ['rise', 'Rise time'], ['set', 'Set time']].map(([v, l]) => `<option value="${v}" ${S.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
    <button class="btn ${S.mine ? 'on' : ''}" id="mine" aria-pressed="${S.mine}">My list</button><button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
    ${dotKey()}<p class="fnote" id="fnote"></p><div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
   S.dome = new Dome($('.dome canvas'), d, id => focusTarget(id, true), calm);
-  renderList();
+  renderList(); wireDays();
   $('#scrub').addEventListener('input', ev => { play(false); setTime(+ev.target.value, true); });
   $('.play').onclick = () => play(!playing);
   $('.timeline').onclick = ev => {
@@ -303,6 +335,7 @@ function renderTonight() {
     const x = ev.target.closest('[data-t]'); if (x) { play(false); setTime(+x.dataset.t); } };
   if ($('#ff')) $('#ff').onclick = ev => { const b = ev.target.closest('button'); if (b) toggleFilter(b.dataset.f); };
   $('#kind').onchange = ev => { S.kind = ev.target.value; renderList(); };
+  $('#sort').onchange = ev => { S.sort = ev.target.value; S.shown = 14; renderList(); };
   $('#mine').onclick = ev => { S.mine = !S.mine; ev.currentTarget.classList.toggle('on', S.mine); ev.currentTarget.setAttribute('aria-pressed', S.mine); renderList(); };
   $('#gems').onclick = ev => { S.gems = !S.gems; ev.currentTarget.classList.toggle('on', S.gems); ev.currentTarget.setAttribute('aria-pressed', S.gems); renderList(); };
   let qt; $('#q').oninput = ev => { S.q = ev.target.value; clearTimeout(qt); qt = setTimeout(renderList, 140); };
@@ -344,14 +377,14 @@ function renderSheet(t) {
   sheet.innerHTML = `<div class="grab"></div><button class="close" aria-label="Close"><svg viewBox="0 0 18 18"><path d="M3 3l12 12M15 3L3 15"/></svg></button>
   <div class="frame" style="--ar:${t.photo ? 1.5 : (W / Hh).toFixed(3)}">${pic(t, 'frame', 150, Math.round(150 * Hh / W))}${t.photo ? '<span class="tag">Your photo</span>' : `<svg class="outline" viewBox="0 0 ${W} ${Hh}" aria-hidden="true">${t.rough ? '' : `<ellipse cx="${W / 2}" cy="${Hh / 2}" rx="${t.w / 2}" ry="${t.h / 2}" transform="rotate(${90 - t.pa + F.up} ${W / 2} ${Hh / 2})" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`}</svg><span class="north" title="North"><svg viewBox="0 0 34 34" aria-label="North arrow" role="img"><g transform="rotate(${F.up} 17 17)"><path d="M17 29V13m-4 5 4-6 4 6"/><text x="17" y="9" text-anchor="middle" transform="rotate(${-F.up} 17 6)">N</text></g></svg></span><span class="tag num">Your frame: ${(W / 60).toFixed(1)}° x ${(Hh / 60).toFixed(1)}°, camera ${F.angle === 90 ? 'level' : F.angle === 0 ? 'upright' : `at ${F.angle}°`}${t.rough ? '' : '<br>Dashed line: rough edge of the target'}</span>`}</div>
   <div class="body"><h2 id="sheet-title">${esc(t.name)}</h2><p class="sub num">${desig(t) ? `<b class="desig">${esc(desig(t))}</b>, ` : ''}${kindName(t.kind)}, ${size(t.w, t.h)}${t.mag ? `, mag ${t.mag}` : ''}</p>
-  <div class="acts"><button class="btn ${t.pick ? 'on' : ''}" id="pick" aria-pressed="${!!t.pick}">${t.pick ? 'Shooting tonight' : 'Shoot tonight'}</button>${[['favorite', t.flag === 'favorite' ? 'On my list' : 'Add to my list'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div><div id="photo"></div>
-  ${t.note ? `<p class="note">${esc(t.note)}.</p>` : ''}${t.why.length ? `<p class="note">Tonight: ${esc(t.why.join(', '))}.</p>` : ''}${t.pick ? `<p class="note">Your pick for tonight. ${esc(planFor(t))}${t.fits_filter ? '' : ` It needs ${t.filter_id === 'none' ? 'no filter' : `the ${esc(t.filter)}`}, which is not what is on the camera.`}</p>` : ''}${t.neighbors.length ? `<p class="note">${t.pick ? 'You could also shoot these, right there with it:' : 'Good neighbors, which add a little to its score:'}</p><div class="chips">${t.neighbors.map(n => { const x = d.targets.find(y => y.id === n.id); return `<button class="btn" data-near="${n.id}">${esc(nick(x))}<i>${n.same_frame ? 'same frame' : 'nearby'}</i></button>`; }).join('')}</div>${t.neighbors.map(n => { const x = !n.same_frame && d.targets.find(y => y.id === n.id), s = x && turnText(x, t); return s ? `<p class="note">Switching to ${esc(nick(x))}: ${esc(s)}</p>` : ''; }).join('')}` : ''}
-  <dl class="facts num"><div><dt>Shoot with</dt><dd>${esc(t.filter)}</dd></div><div><dt>Up tonight${t.clear_hours != null ? ', clear' : ''}</dt><dd>${H(t.hours)}${t.clear_hours != null ? ', ' + H(t.clear_hours) : ''}</dd></div><div><dt>Hours to goal</dt><dd>${H(t.need)}</dd></div>
+  <div class="acts"><button class="btn ${t.pick ? 'on' : ''}" id="pick" aria-pressed="${!!t.pick}">${t.pick ? `Shooting ${nite()}` : `Shoot ${nite()}`}</button>${[['favorite', t.flag === 'favorite' ? 'On my list' : 'Add to my list'], ['done', 'Done'], ['hidden', 'Hide']].map(([f, l]) => `<button class="btn ${t.flag === f ? 'on' : ''}" data-flag="${f}" aria-pressed="${t.flag === f}">${l}</button>`).join('')}<button class="btn" id="copy">Copy coordinates</button></div><div id="photo"></div>
+  ${t.note ? `<p class="note">${esc(t.note)}.</p>` : ''}${t.why.length ? `<p class="note">${Nite()}: ${esc(t.why.join(', '))}.</p>` : ''}${t.pick ? `<p class="note">Your pick for ${nite()}. ${esc(planFor(t))}${t.fits_filter ? '' : ` It needs ${t.filter_id === 'none' ? 'no filter' : `the ${esc(t.filter)}`}, which is not what is on the camera.`}</p>` : ''}${t.neighbors.length ? `<p class="note">${t.pick ? 'You could also shoot these, right there with it:' : 'Good neighbors, which add a little to its score:'}</p><div class="chips">${t.neighbors.map(n => { const x = d.targets.find(y => y.id === n.id); return `<button class="btn" data-near="${n.id}">${esc(nick(x))}<i>${n.same_frame ? 'same frame' : 'nearby'}</i></button>`; }).join('')}</div>${t.neighbors.map(n => { const x = !n.same_frame && d.targets.find(y => y.id === n.id), s = x && turnText(x, t); return s ? `<p class="note">Switching to ${esc(nick(x))}: ${esc(s)}</p>` : ''; }).join('')}` : ''}
+  <dl class="facts num"><div><dt>Shoot with</dt><dd>${esc(t.filter)}</dd></div><div><dt>Up ${nite()}${t.clear_hours != null ? ', clear' : ''}</dt><dd>${H(t.hours)}${t.clear_hours != null ? ', ' + H(t.clear_hours) : ''}</dd></div><div><dt>Hours to goal</dt><dd>${H(t.need)}</dd></div>
   <div><dt>Peak height</dt><dd>${t.peak_alt}°</dd></div><div><dt>Meridian flip</dt><dd>${t.transit ? clock(t.transit) : 'none'}</dd></div><div><dt>Moon distance</dt><dd>${t.moon_sep == null ? 'n/a' : t.moon_sep + '°'}</dd></div></dl>
-  ${t.filters.length > 1 ? `<h3>Hours by filter</h3><table class="num byf"><tr><th></th><th>Tonight</th><th>High up, no Moon</th></tr>${t.filters.map(x => { const f = d.gear.filters.find(y => y.id === x.id); return `<tr class="${x.id === t.filter_id ? 'best' : ''}"><td>${esc(f.name)}${f.on ? '' : ' (off)'}</td><td>${x.need == null ? 'n/a' : H(x.need)}</td><td>${H(x.ref)}</td></tr>`; }).join('')}</table>` : ''}
+  ${t.filters.length > 1 ? `<h3>Hours by filter</h3><table class="num byf"><tr><th></th><th>${Nite()}</th><th>High up, no Moon</th></tr>${t.filters.map(x => { const f = d.gear.filters.find(y => y.id === x.id); return `<tr class="${x.id === t.filter_id ? 'best' : ''}"><td>${esc(f.name)}${f.on ? '' : ' (off)'}</td><td>${x.need == null ? 'n/a' : H(x.need)}</td><td>${H(x.ref)}</td></tr>`; }).join('')}</table>` : ''}
   <h3>Height through the night</h3><div class="chart" id="alt"></div>
   <h3>Hours to goal, high up with no Moon</h3><div class="cmp num">${refs.map(r => `<span>${esc(r[0])}</span><div><div class="bar" style="width:${Math.min(r[1], 400) / mx * 100}%"></div></div><b>${H(r[1])}</b>`).join('')}</div>
-  ${t.dual && t.need_o3 && t.need_ha && t.ha ? `<p class="note num">Tonight, Ha needs ${H(t.need_ha)} and OIII ${H(t.need_o3)}.</p>` : ''}<p class="note">Estimates are good to about a factor of two.</p>
+  ${t.dual && t.need_o3 && t.need_ha && t.ha ? `<p class="note num">${Nite()}, Ha needs ${H(t.need_ha)} and OIII ${H(t.need_o3)}.</p>` : ''}<p class="note">Estimates are good to about a factor of two.</p>
   <h3>Usable hours per night by month</h3><div class="months num" id="months"></div>
   <h3>Framing</h3><p class="note" style="margin-top:0">${P[0] * P[1] > 1 ? far ? 'Far bigger than this frame. Try it with a camera lens.' : `Plan a ${P[0]} by ${P[1]} mosaic to cover all of it.` : `Covers ${Math.round(F.fill * 100)}% of the frame in its tightest direction.`}${turn}</p>
   <div id="expo"></div>
@@ -364,9 +397,9 @@ function renderSheet(t) {
   $('#pick', sheet).onclick = async e => {
     const b = e.currentTarget, on = !t.pick; b.disabled = true;
     try {
-      await api(`api/target/${t.id}/tonight`, 'PUT', { on, site: d.site.id }); await load(); refreshOpen(t.id);
+      await api(`api/target/${t.id}/tonight`, 'PUT', { on, site: d.site.id, night: d.day }); await load(); refreshOpen(t.id);
       const now = S.data.targets.find(x => x.id === t.id), pals = now.neighbors.slice(0, 2).map(n => nick(S.data.targets.find(x => x.id === n.id)));
-      toast(!on ? `${nick(t)} is off for tonight` : !S.data.sequence.some(s => s.id === t.id) ? `${nick(t)}: ${planFor(now)}` : `${nick(t)} is on for tonight.${pals.length ? ` You could also shoot ${pals.join(' or ')}` : ''}`);
+      toast(!on ? `${nick(t)} is off for ${nite()}` : !S.data.sequence.some(s => s.id === t.id) ? `${nick(t)}: ${planFor(now)}` : `${nick(t)} is on for ${nite()}.${pals.length ? ` You could also shoot ${pals.join(' or ')}` : ''}`);
     } catch (x) { toast(x.message); b.disabled = false; }
   };
   $$('[data-flag]', sheet).forEach(b => b.onclick = async () => { const f = t.flag === b.dataset.flag ? null : b.dataset.flag; try { await api(`api/target/${t.id}/flag`, 'PUT', { flag: f }); toast(f ? ({ favorite: 'Added to your list', done: 'Marked done', hidden: 'Hidden from suggestions' })[f] : t.flag === 'favorite' ? 'Removed from your list' : 'Cleared'); await load(); refreshOpen(t.id); } catch (e) { toast(e.message); } });
@@ -461,7 +494,12 @@ async function renderSettings() {
   siteList(siteCtx, $('#sitelist'), s, addSite); rigList(siteCtx, $('#riglist'), $('#kitlist'), s); renderInstall(); loginBox(siteCtx, $('#away'));
 }
 /* Shell */
-async function load() { const r = await api(`api/tonight${S.site ? `?site=${encodeURIComponent(S.site)}` : ''}`).catch(e => { if (e.status === 404 && S.site) { S.site = null; return api('api/tonight'); } throw e; }); S.data = r; S.site = r.site.id; S.loaded = Date.now(); renderSites(); }
+let loads = 0;
+async function load() {
+  const n = ++loads, get = () => api(`api/tonight?${new URLSearchParams({ ...(S.site && { site: S.site }), ...(S.day && { day: S.day }) })}`), r = await get().catch(e => { if (e.status === 404 && S.site) { S.site = null; return get(); } throw e; });
+  if (n !== loads) return;       // a newer request is on its way
+  if (S.day && S.day <= r.tonight) { const past = S.day < r.tonight; S.day = null; if (past) return load(); }
+  S.data = r; S.site = r.site.id; S.loaded = Date.now(); renderSites(); }
 /* Site switcher */
 const shortName = n => n.split(' (')[0];
 function renderSites() { $('#site-now').textContent = shortName(S.data.site.name); $('#rig-now').textContent = S.data.gear.name; $('#site-btn').hidden = false; }
@@ -469,7 +507,8 @@ function closeMenu(refocus) { const m = $('#site-menu'); if (m.hidden) return; m
 async function openMenu() {
   const m = $('#site-menu');
   const draw = c => { m.innerHTML = `<div class="opts"><h3>Site</h3>${S.data.sites.map(s => { const r = c?.sites.find(x => x.id === s.id), v = r?.verdict; return `<button data-s="${s.id}" aria-current="${s.id === S.site}"><i class="state ${v?.status || ''}"></i><span><b>${esc(s.name)}</b><small class="num">Bortle ${s.bortle}${v ? `, ${esc(v.title.toLowerCase())}${v.clear_hours != null ? `, ${H(v.clear_hours)} clear` : ''}` : c === null ? '' : ', checking tonight'}</small></span></button>`; }).join('')}<h3>Gear</h3>${S.data.gears.map(g => `<button data-g="${g.id}" aria-current="${g.id === S.data.gear.id}"><i class="state ${g.id === S.data.gear.id ? 'sel' : ''}"></i><span><b>${esc(g.name)}</b></span></button>`).join('')}</div><div class="foot"><a class="btn" href="#compare">Compare sites</a><button class="btn" data-new>Add site</button><button class="btn" data-newrig>Build rig</button></div>`; };
-  draw(); m.hidden = false; $('#site-btn').setAttribute('aria-expanded', true); $('[aria-current=true]', m)?.focus({ preventScroll: true });
+  draw(S.data.ahead ? null : undefined); m.hidden = false; $('#site-btn').setAttribute('aria-expanded', true); $('[aria-current=true]', m)?.focus({ preventScroll: true });
+  if (S.data.ahead) return;       // the sites' verdicts are for tonight
   let c = null; try { c = await compare(); } catch {}
   if (!m.hidden) { const f = document.activeElement?.dataset?.s; draw(c); if (f) $(`[data-s="${f}"]`, m)?.focus({ preventScroll: true }); }
 }

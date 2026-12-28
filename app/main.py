@@ -220,6 +220,7 @@ MOST_PICKS = 6
 class Pick(BaseModel):
     on: bool
     site: Optional[str] = None
+    night: Optional[date] = None        # tonight if left out
 
 class Flag(BaseModel):
     flag: Optional[Literal["favorite", "done", "hidden"]]
@@ -250,12 +251,17 @@ def history():
         if (r["target"], r["day"]) not in nights: logged[r["target"]] = logged.get(r["target"], 0) + r["h"]
     return logged, {r["target"]: r["flag"] for r in query("SELECT * FROM flags")}
 
+MOST_DAYS = 5 * 366
+
 @app.get("/api/tonight")
 async def tonight(site: Optional[str] = None, day: Optional[date] = None):
     s = load_settings()
     st = pick_site(s, site)
-    d = day or engine.night_of(datetime.now(timezone.utc), st["tz"])
-    wx = await weather.get(st, DATA, app.state.http)
+    now = engine.night_of(datetime.now(timezone.utc), st["tz"])
+    d = day or now
+    if abs((d - now).days) > MOST_DAYS: raise HTTPException(422, "Pick a night within five years")
+    ahead = d != now        # another night is planned as if the sky were clear, whatever the forecast says
+    wx = {"hours": [], "sky": [], "fetched": None} if ahead else await weather.get(st, DATA, app.state.http)
     logged, flags = history()
     picks = {r["target"] for r in query("SELECT target FROM picks WHERE night=?", d.isoformat())}
     def work():
@@ -264,6 +270,7 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
         ev = engine.events(ng)
         ev["polar_align"] = engine.polar_align(ng, s["gear"], st)
         v = weather.verdict(wx, ev, s["gear"]["gust_limit"])
+        if ahead and v["status"] == "unknown": v = {"status": "ahead", "title": "Planning ahead", "notes": []}
         seq = engine.sequence(res, ng, v.get("block"), s["gear"]["rotator"], picks)
         return ng, res, ev, v, seq, engine.alternates(res, ng, seq, v.get("block"), picks=picks)
     ng, res, ev, verdict, seq, alt = await asyncio.to_thread(work)
@@ -272,7 +279,7 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
     a, b = ev["sunset"], ev["sunrise"]
     hours = [h for h in wx["hours"] if a and b and a - 3600 <= h["t"] <= b + 3600]
     sky = [h for h in wx["sky"] if a and b and a - 5400 <= h["t"] <= b + 5400]
-    return {"day": d.isoformat(), "site": st, "sites": [{"id": x["id"], "name": x["name"], "bortle": x["bortle"]} for x in engine.live_sites(s)],
+    return {"day": d.isoformat(), "tonight": now.isoformat(), "ahead": ahead, "site": st, "sites": [{"id": x["id"], "name": x["name"], "bortle": x["bortle"]} for x in engine.live_sites(s)],
             "optics": engine.optics(s["gear"]), "gear": s["gear"], "events": ev,
             "gears": [{"id": g["id"], "name": g["name"]} for g in s["rigs"]],
             "verdict": verdict,
@@ -428,14 +435,16 @@ def set_flag(tid: str, body: Flag):
 
 @app.put("/api/target/{tid}/tonight")
 def set_pick(tid: str, body: Pick):
-    """Choose a target for tonight. Choices belong to one night, so they are gone when the next one starts at 7 am."""
+    """Choose a target for tonight or a later night. Choices belong to one night, so they are gone when the next one starts at 7 am."""
     if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
-    night = engine.night_of(datetime.now(timezone.utc), pick_site(load_settings(), body.site)["tz"]).isoformat()
-    query("DELETE FROM picks WHERE night<?", (date.fromisoformat(night) - timedelta(days=2)).isoformat())
+    now = engine.night_of(datetime.now(timezone.utc), pick_site(load_settings(), body.site)["tz"])
+    if not 0 <= ((body.night or now) - now).days <= MOST_DAYS: raise HTTPException(422, "Pick tonight or a later night")
+    night = (body.night or now).isoformat()
+    query("DELETE FROM picks WHERE night<?", (now - timedelta(days=2)).isoformat())
     if not body.on: query("DELETE FROM picks WHERE night=? AND target=?", night, tid)
     else:
         have = {r["target"] for r in query("SELECT target FROM picks WHERE night=?", night)}
-        if tid not in have and len(have) >= MOST_PICKS: raise HTTPException(422, f"You already have {MOST_PICKS} targets for tonight. Take one off first")
+        if tid not in have and len(have) >= MOST_PICKS: raise HTTPException(422, f"You already have {MOST_PICKS} targets for that night. Take one off first")
         query("INSERT OR IGNORE INTO picks VALUES(?,?)", night, tid)
     return {"ok": True, "night": night}
 

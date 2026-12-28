@@ -151,10 +151,10 @@ def test_backup_forecast():
 
 @pytest.fixture
 def client(monkeypatch):
-    calls = []
+    calls, start = [], int(datetime.now(timezone.utc).timestamp()) // 3600 * 3600 - 86400        # a forecast around today, so tonight always has one
     def handler(req):
         calls.append(req.url.host)
-        if "open-meteo" in req.url.host: return httpx.Response(200, json=METEO)
+        if "open-meteo" in req.url.host: return httpx.Response(200, json={**METEO, "hourly": {"time": [start + 3600 * i for i in range(96)], **{k: [10] * 96 for k in weather.FIELDS}}})
         if "7timer" in req.url.host: return httpx.Response(500)
         return httpx.Response(200, content=b"\xff\xd8jpeg")
     real = httpx.AsyncClient
@@ -162,7 +162,7 @@ def client(monkeypatch):
     with TestClient(main.app, client=("192.168.1.50", 1)) as c: c.calls = calls; yield c
 
 def test_api(client):
-    d = client.get("/api/tonight?day=2026-12-23").json()
+    d = client.get("/api/tonight").json()
     assert d["targets"] and d["weather"]["hours"] and not d["weather"]["sky"]      # one service down is fine
     assert client.get("/api/tonight?site=nope").status_code == 404
     assert len(client.get("/api/outlook").json()["nights"]) == 10
@@ -543,3 +543,28 @@ def test_tiny_targets_are_not_suggested():
     assert any(x["id"] == owl for x in e.sequence(res, ng, picks={owl}))       # the owner can still choose one
     long = by(e.evaluate({**s, "gear": {**s["gear"], "focal": 2800, "aperture": 280}}, HOME, d)); assert long[owl]["frame"]["fill"] > e.TINY and long[owl]["score"] > 2 * r[owl]["score"]
     small = [{"frame": {"fill": .01}}]; assert e.big_enough(small) == small       # a very wide lens still gets something
+
+def test_rise_and_set_follow_the_site_horizon():
+    d = date(2027, 1, 7); run = lambda **k: by(e.evaluate(BOTH, {**HOME, **k}, d)); ng = e.site_night(HOME, d); flat = run(min_alt=30, horizon=[]); i = next(n for n, t in enumerate(e.TARGETS) if t["id"] == "m42")
+    m = flat["m42"]; assert m["rise"] <= m["start"] < m["end"] <= m["set"] + 600       # the plan works in 10 minute steps
+    for t in (m["rise"], m["set"]): assert np.interp(t, ng["unix"], ng["alt"][i]) == pytest.approx(30, abs=.05)
+    low = run(min_alt=15, horizon=[])["m42"]; assert low["rise"] < m["rise"] and low["set"] > m["set"]
+    trees = run(min_alt=30, horizon=[[0, 0], [90, 0], [100, 40], [170, 40], [180, 0]])["m42"]        # trees in the southeast only delay the rise
+    assert trees["rise"] > m["rise"] + 600 and trees["set"] == pytest.approx(m["set"], abs=1)
+    assert all(r["rise"] is None and r["set"] is None for r in flat.values() if not r["start"])
+    never = [r for r in run(min_alt=5, horizon=[]).values() if r["start"] and r["rise"] is None and r["set"] is None]; assert never and all(r["dec"] > 50 for r in never)
+
+def test_planning_another_night_leaves_weather_out(client):
+    now = client.get("/api/tonight").json(); assert now["day"] == now["tonight"] and not now["ahead"] and now["weather"]["hours"]
+    same = client.get(f"/api/tonight?day={now['tonight']}").json(); assert not same["ahead"] and same["weather"]["hours"]
+    for n in (1, 200):      # tomorrow has a forecast, and it is still left out
+        day = (date.fromisoformat(now["tonight"]) + main.timedelta(days=n)).isoformat(); d = client.get(f"/api/tonight?day={day}").json()
+        assert d["ahead"] and d["day"] == day and d["verdict"]["status"] == "ahead" and "clear_hours" not in d["verdict"]
+        assert not d["weather"]["hours"] and not d["weather"]["sky"] and not d["weather"]["compare"] and all(t["clear_hours"] is None for t in d["targets"]) and d["sequence"]
+        plain = by(e.evaluate(main.load_settings(), d["site"], date.fromisoformat(day), None, *main.history())); assert all(t["score"] == plain[t["id"]]["score"] for t in d["targets"])
+    try:
+        put = lambda night: client.put("/api/target/m42/tonight", json={"on": True, "night": night}, headers=W).status_code
+        assert put(day) == 200 and put("2020-01-01") == 422 and put("9999-01-01") == 422
+        pick = lambda q="": by(client.get("/api/tonight" + q).json()["targets"])["m42"]["pick"]; assert pick(f"?day={day}") and not pick()
+    finally: main.query("DELETE FROM picks")
+    assert client.get("/api/tonight?day=9999-01-01").status_code == 422
