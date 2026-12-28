@@ -95,7 +95,7 @@ function matches() {
 }
 /* Shown on the focused target: where it is right now, and the way to its page */
 const LIVE = '<div class="live num"><span data-live></span><b>Details</b></div>';
-const stacked = matchMedia('(max-width:940px)');
+const stacked = matchMedia('(max-width:1240px)');
 function liveText() {
   const t = S.focus && S.data.targets.find(x => x.id === S.focus); if (!t || !S.dome) return;
   const s = S.dome.where(t, S.t); $$('.focus [data-live], #fcard [data-live]', view).forEach(e => { if (e.textContent !== s) e.textContent = s; });
@@ -206,7 +206,7 @@ function weatherSummary(d) {
 }
 /* One column per hour, centered under that hour on the timeline. Narrow screens show every other hour. */
 function hourly(d) {
-  const [a, b] = span(), e = d.events, room = innerWidth <= 940 ? innerWidth - 32 : Math.max(420, (Math.min(innerWidth, 1500) - 96) * .505), px = room / (b - a) * 3600;
+  const [a, b] = span(), e = d.events, room = innerWidth <= 940 ? innerWidth - 32 : stacked.matches ? innerWidth - 72 : Math.max(420, (Math.min(innerWidth, 1500) - 96) * .505), px = room / (b - a) * 3600;
   const step = px < 22 ? 2 : 1, half = 1800 * step, s = e.dark_start || a, f = e.dark_end || b;
   const hs = d.weather.hours.filter(h => h.t - half >= a - 300 && h.t + half <= b + 300).filter((h, i) => i % step === 0);
   if (!hs.length) {
@@ -493,6 +493,8 @@ addEventListener('hashchange', route);
 const setRed = on => { document.documentElement.classList.toggle('redmode', on); $('#red').setAttribute('aria-pressed', on); $('meta[name=theme-color]').content = on ? '#000000' : '#06090f'; store.set('red', on ? '1' : ''); };
 $('#red').onclick = () => setRed($('#red').getAttribute('aria-pressed') !== 'true'); setRed(!!store.get('red'));
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && S.data && Date.now() - S.loaded > 15 * 60e3 && !openId && S.tab === 'tonight') { try { await load(); renderTonight(); } catch {} } });
+/* Hour labels and the picture on the selected target depend on the layout */
+for (const q of [stacked, matchMedia('(max-width:940px)')]) q.addEventListener('change', () => { if (S.data && S.tab === 'tonight') renderTonight(); });
 let rw = innerWidth; addEventListener('resize', () => { if (innerWidth === rw) return; rw = innerWidth; const t = openId && S.data.targets.find(t => t.id === openId); if (t) drawAlt(t); });
 /* Browsers built on Chrome can install from a button. Others only do it from their own menu. */
 let installer = null;

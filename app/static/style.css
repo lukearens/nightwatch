@@ -245,5 +245,15 @@ form.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
  .paste{flex-wrap:wrap}.paste input{flex-basis:100%;font-size:16px}.paste .btn{flex:1}.map{height:250px}.bortle button{height:44px}
  .field>*,.filters input,.filters select{font-size:16px}
 }
+/* Between phone and desktop: sky beside the summary, then everything else at full width */
+@media(min-width:720px) and (max-width:1240px){
+ .tonight{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto;gap:22px 44px;padding:12px 28px 48px}
+ .stage,.side{display:contents}.dome{grid-area:1/1/3/2;width:min(100%,440px);min-width:0;align-self:center}
+ .verdict{grid-area:1/2;align-self:end;padding:0}.facts{grid-template-columns:repeat(4,auto);margin:22px 0 0}.polar{margin:18px 0 0}.wx-sum{grid-area:2/2;align-self:start;margin:0;grid-template-columns:repeat(3,auto)}
+ #fcard:not([hidden]),.clock,.timeline,.rest{grid-column:1/-1;margin-top:0}.clock{flex-wrap:nowrap}.now{flex:0 1 auto}.rest{min-width:0;margin-top:14px}
+ #fcard:not([hidden]){display:grid;grid-template-columns:52px minmax(0,1fr);gap:13px;align-items:center;text-align:left;padding:10px;border-radius:16px;background:var(--panel)}#fcard .pic{width:52px;height:52px;border-radius:11px;position:relative;overflow:hidden}#fcard h3{font-size:16px;font-weight:600;line-height:1.3}#fcard .live{justify-content:space-between;margin-top:3px}
+ .hero .pic{aspect-ratio:5/2}
+}
+@media(min-width:941px) and (max-width:1100px){.brand span{display:none}.top{gap:14px}.tabs a{padding-left:11px;padding-right:11px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:.01ms!important}}
 .who-in{flex:1;min-width:0;padding:8px 0}.who-in span{color:var(--dim);font-size:14px}#away .pw{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;margin:14px 0 10px}#away .faint{color:var(--dim);font-size:14px}#away #off,#away #out{margin-top:16px}#away .pw:has([name=c]){grid-template-columns:1fr 1fr}#away .pw:has([name=c]) .field:first-of-type{grid-column:1/-1}@media(max-width:600px){#away .pw,#away .pw:has([name=c]){grid-template-columns:1fr}}
