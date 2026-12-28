@@ -45,5 +45,20 @@ async function load() {
   catch { if (main.querySelector('.wait')) main.innerHTML = '<p class="wait">Tonight could not be loaded. Try again in a minute.</p>'; }
 }
 place(); load();
+/* The owner can sign in for the full app */
+const form = $('#login form'), note = $('#login [role=status]'), ua = navigator.userAgent;
+const device = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows PC' : 'Browser';
+$('#login').ontoggle = e => { if (e.target.open) form.password.focus(); };
+form.onsubmit = async e => {
+  e.preventDefault(); const b = $('#login button'); b.disabled = true; note.textContent = 'Signing in';
+  try {
+    const r = await fetch('api/login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-nightwatch': '1' }, body: JSON.stringify({ password: form.password.value, name: device }) }), d = await r.json();
+    if (r.ok) { try { localStorage.setItem('signedin', '1'); } catch {} return location.reload(); }
+    note.textContent = typeof d.detail === 'string' ? `${d.detail}.` : 'That did not work.';
+  } catch { note.textContent = 'That did not work. Check your connection and try again.'; }
+  b.disabled = false; form.password.select();
+};
+/* If this browser was signed in and no longer is, clear what it saved of the full app */
+try { if (localStorage.getItem('signedin') && !location.pathname.endsWith('public.html')) { localStorage.removeItem('signedin'); caches.keys().then(k => k.forEach(x => caches.delete(x))); } } catch {}
 /* Back on the home network, the same address opens the full app */
-document.addEventListener('visibilitychange', async () => { if (document.hidden) return; try { if (!location.pathname.endsWith('public.html') && (await (await fetch('api/access')).json()).view === 'home') location.reload(); else load(); } catch {} });
+document.addEventListener('visibilitychange', async () => { if (document.hidden) return; try { if (!location.pathname.endsWith('public.html') && (await (await fetch('api/access')).json()).view !== 'outside') location.reload(); else load(); } catch {} });

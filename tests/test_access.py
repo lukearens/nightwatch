@@ -49,7 +49,7 @@ def test_reads_the_route_table(tmp_path):
     assert access.routes(tmp_path / "none") == (None, set())
 
 def test_every_route_is_shut_from_outside(net):
-    allowed = {("GET", "/api/public/tonight"), ("GET", "/api/health"), ("GET", "/api/img/{tid}"), ("POST", "/api/public/here")}
+    allowed = {("GET", "/api/public/tonight"), ("GET", "/api/health"), ("GET", "/api/img/{tid}"), ("POST", "/api/public/here"), ("POST", "/api/login")}
     seen = 0
     for r in main.app.routes:
         for m in getattr(r, "methods", None) or ():
@@ -149,3 +149,60 @@ def test_clear_hours_agree():
         wx = {"hours": [{"t": a + i * 3600, "cloud": cloud(i), "precip": 0, "gust": 5, "temp": 0, "dew": -9} for i in range(20)]}
         v = weather.verdict(wx, ev, 35); res = engine.evaluate(engine.DEFAULTS, HOME, d, wx)
         assert max(r["clear_hours"] for r in res) == v["clear_hours"]
+
+PASS = "correct horse battery"
+@pytest.fixture
+def away(net, monkeypatch):
+    from app import login
+    def clear():
+        for t in ("password", "sessions"): main.query(f"DELETE FROM {t}")
+    monkeypatch.setattr(login, "TRIES", login.Tries()); clear()
+    def go(method, path, real=OUT, key=None, proto="https", peer="127.0.0.1", json=None, **h):
+        head = {"x-real-ip": real, "x-forwarded-for": real, "x-forwarded-proto": proto, "x-nightwatch": "1", **h}
+        if key: head["cookie"] = f"other=1; {login.COOKIE}={key}"
+        return TestClient(main.app, client=(peer, 1), raise_server_exceptions=False).request(method, path, headers=head, json=json)
+    go.key = lambda r: re.match(r"__Host-nightwatch=([\w-]{43}); Path=/; Max-Age=7776000; Secure; HttpOnly; SameSite=Lax$", r.headers["set-cookie"])[1]
+    go.set = lambda p=PASS, **k: go("PUT", "/api/login/password", json={"password": p}, **{"real": PHONE, **k})
+    go.sign = lambda p=PASS, **k: go("POST", "/api/login", json={"password": p, "name": "Work PC"}, **k)
+    yield go
+    clear()
+
+def test_password_opens_the_full_app_from_outside(away):
+    assert away.sign().status_code == 409                       # nothing to sign in to until a password is set
+    assert away.set().status_code == 200; r = away.sign(); key = away.key(r); assert r.status_code == 201
+    saved = str(main.query("SELECT * FROM password")) + str(main.query("SELECT * FROM sessions")); assert PASS not in saved and key not in saved
+    assert away("GET", "/api/settings", key=key).status_code == 200 and "app.js" in away("GET", "/", key=key).text
+    assert away("GET", "/api/access", key=key).json()["view"] == "signed in"
+    assert away("PUT", "/api/target/m42/flag", key=key, json={"flag": None}).status_code == 200
+    assert away("PUT", "/api/target/m42/flag", key=key, json={"flag": None}, **{"x-nightwatch": "0"}).status_code == 403     # another site cannot use the cookie
+    assert away("GET", "/api/settings").status_code == 403 and "public.js" in away("GET", "/").text
+    # The key counts only over https, through the proxy, from a clear address, and exactly as given
+    for k in ({"proto": "http"}, {"peer": OUT}, {"x-forwarded-for": "9.9.9.9"}, {"key": key[:-1] + ("A" if key[-1] != "A" else "B")}, {"key": f"{key}; __Host-nightwatch={key}"}, {"key": "x' OR 1=1"}):
+        assert away("GET", "/api/settings", **{"key": key, **k}).status_code == 403, k
+
+def test_only_home_manages_sign_in(away):
+    assert away.set("too short").status_code == 422 and away.set(proto="http").status_code == 400 and away.set(); key, other = away.key(away.sign()), away.key(away.sign())
+    seen = away("GET", "/api/login", real=PHONE).json(); assert seen["set"] and len(seen["sessions"]) == 2
+    mine = away("GET", "/api/login", key=key).json(); assert set(mine) == {"home", "secure", "this"} and not mine["home"]
+    for k in (key, None):
+        for m, p in (("PUT", "/api/login/password"), ("DELETE", "/api/login/password"), ("DELETE", f"/api/login/sessions/{seen['sessions'][0]['id']}")):
+            assert away(m, p, key=k, json={"password": "another long password"}).status_code == 403, (m, p)
+    get = lambda k: away("GET", "/api/settings", key=k).status_code
+    r = away("DELETE", "/api/login", key=key); assert "Max-Age=0" in r.headers["set-cookie"] and (get(key), get(other)) == (403, 200)
+    left = away("GET", "/api/login", real=PHONE).json()["sessions"]; away("DELETE", f"/api/login/sessions/{left[0]['id']}", real=PHONE); assert get(other) == 403
+    key = away.key(away.sign()); away.set("a different password"); assert get(key) == 403 and away.sign().status_code == 403 and away.sign("a different password").status_code == 201
+    away("DELETE", "/api/login/password", real=PHONE); assert away.sign("a different password").status_code == 409
+
+def test_sign_in_is_renewed_then_ends(away):
+    away.set(); key = away.key(away.sign()); get = lambda: away("GET", "/api/settings", key=key); assert "set-cookie" not in get().headers
+    main.query("UPDATE sessions SET used=used-7200"); assert away.key(get()) == key and "set-cookie" not in get().headers
+    main.query("UPDATE sessions SET used=used-91*86400"); assert get().status_code == 403
+
+def test_wrong_passwords_lock_out(away, monkeypatch):
+    from app import login
+    away.set(); key = away.key(away.sign())
+    assert [away.sign("wrong guess").status_code for _ in range(6)] == [403] * 5 + [429] and away.sign().status_code == 429
+    assert away("GET", "/api/settings", key=key).status_code == 200 and away.sign(real="9.9.9.9").status_code == 201       # nobody else is affected
+    assert away.sign(real="9.9.9.9", proto="http").status_code == 400 and away.sign(real="9.9.9.9", **{"x-nightwatch": "0"}).status_code == 403
+    assert away.sign("x" * 800, real="9.9.9.9").status_code == 403 and away.sign("é" * 100, real="9.9.9.9").status_code == 403
+    monkeypatch.setattr(login, "TRIES", login.Tries(total=3)); assert [away.sign("no", real=f"9.9.9.{i}").status_code for i in range(4)] == [403] * 3 + [429]

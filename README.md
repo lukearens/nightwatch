@@ -9,7 +9,7 @@ Suggests what to photograph tonight from your gear, sky, Moon, horizon and forec
 4. Open `http://NAS-ADDRESS:8474`.
 5. In your reverse proxy, add a host that points to `http://localhost:8474`. HTTPS is needed for offline use, "Use my location" and copying coordinates.
 
-There is no login. Devices on your home network get the full app, and everyone else gets a page with tonight's conditions and a few suggested targets. See Home and outside below. Everything you enter lives in `data/`, so back that folder up.
+Devices on your home network get the full app without a password. Away from home you can sign in for the full app, and everyone else gets a page with tonight's conditions and a few suggested targets. See Home and outside below. Everything you enter lives in `data/`, so back that folder up.
 
 ## Home and outside
 The server decides for every request, and anything unclear gets the limited page.
@@ -20,6 +20,8 @@ The server decides for every request, and anything unclear gets the limited page
 - Do not forward port 8474 on your router. Only the reverse proxy should face the internet.
 - The outside page has a Use my location button. It shows tonight's conditions and targets for where the visitor is. The position is rounded to 0.1 degrees before it is sent, passed to the weather services, kept in memory for about 10 minutes and never saved or logged. Lookups are limited to 20 an hour for each visitor and 60 in all. Browsers only share a location over HTTPS.
 - To use the public address at home with the full app, your local DNS must point it at the NAS. Open `/api/access` at that address: it says `home` or `outside`, and which address it saw.
+- To use the full app away from home, set a password under Away from home in Settings, at the https address on your home network. Then choose Sign in at the bottom of the limited page. A device stays signed in until it goes unused for 90 days. You can sign devices out, change the password or turn sign in off, only at home. Five wrong guesses from one visitor in 15 minutes, or fifty from everyone in an hour, block more tries for a while. Devices already signed in keep working.
+- Forgot the password? Set a new one at home. That signs every device out.
 - `sudo docker logs nightwatch 2>&1 | grep access` shows the home network it found and who got which view.
 
 To update, replace the files (keep `data/`), then in Container Manager choose the project, Action, Build.

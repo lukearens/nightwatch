@@ -14,6 +14,7 @@ A self-hosted web app that suggests astrophotography targets for tonight. One us
 - `app/main.py`: FastAPI routes, settings, log, sky image proxy. Changes need the header `x-nightwatch: 1`.
 - `app/engine.py`: night geometry, sky brightness, exposure estimates, scoring.
 - `app/access.py`: decides who is home, and shuts everything else. `app/public.py`: the outside view, shown by `public.html`.
+- `app/login.py`: password, sessions and guess limits. Its page parts are `login.js` and the form in `public.html`.
 - `app/kit.py`: equipment library and rigs. `resolve()` turns a rig into the numbers the engine uses.
 - `app/weather.py`: Open-Meteo forecast, 7Timer for seeing, transparency and backup.
 - `app/library.py`: reads FITS and XISF headers in the read-only image folder to total exposure time.
@@ -60,8 +61,8 @@ Logs: `sudo docker logs --tail 200 nightwatch`. Rebuilding clears them.
 - Database writes must stay short. Reading files inside a transaction once made saves fail.
 - Open-Meteo limits requests by address, so shared cloud machines can get refused while the NAS is fine.
 - Many catalog numbers for gear and target brightness are typical values or estimates, not measurements.
-- The app has no login and is public through DSM's reverse proxy. `app/access.py` wraps the whole app and lets only a short list through from outside the home subnet. New routes are shut from outside by default, and `tests/test_access.py` checks every route. Never widen the list, trust a new header or turn on uvicorn's proxy headers without asking.
-- `POST /api/public/here` is the only thing a visitor can send. `access.py` caps its size, `public.Limit` caps how often, and the position must never be saved, logged or put in an address.
+- The app is public through DSM's reverse proxy. Home needs no login. Away, `app/login.py` checks one password, set only at home, and keeps a session cookie that counts only over https through the proxy. `app/access.py` wraps the whole app and lets only a short list through from outside the home subnet. New routes are shut from outside by default, and `tests/test_access.py` checks every route. Never widen the list, trust a new header or turn on uvicorn's proxy headers without asking.
+- `POST /api/public/here` and `POST /api/login` are the only things a visitor can send. `access.py` caps its size, `public.Limit` caps how often, and the position must never be saved, logged or put in an address.
 - `app/public.py` builds the outside answer from rounded facts. Never add locations, site names, gear, times to the minute or log data to it.
 
 ## Ideas, not started

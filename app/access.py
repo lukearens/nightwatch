@@ -5,8 +5,9 @@ the NAS itself (loopback) and overwrites X-Real-IP with the address it saw, then
 X-Forwarded-For. Those headers are believed only from loopback, and only when both agree.
 """
 from __future__ import annotations
-import ipaddress as ip, logging, os, re, socket, struct, time
+import asyncio, ipaddress as ip, logging, os, re, socket, struct, time
 from starlette.responses import JSONResponse, FileResponse
+from . import login
 
 log = logging.getLogger("nightwatch.access")
 FORWARDED = (b"x-forwarded-for", b"x-real-ip", b"forwarded")
@@ -82,17 +83,25 @@ def who(scope):
     return out
 
 IMG = re.compile(r"^/api/img/[a-z0-9-]+$")
-HERE, BODY = "/api/public/here", 200        # the one thing a visitor may send, and its largest size in bytes
+HERE = "/api/public/here"
+SEND = {HERE: 200, "/api/login": 700}        # all a visitor may send, and the largest size of each in bytes
 
-def small(scope):
+def small(scope, most):
     """The body's size is stated once, and is small. Anything without a plain size is refused unread."""
     sizes = [v for h, v in scope["headers"] if h == b"content-length"]
-    return len(sizes) == 1 and re.fullmatch(rb"[0-9]{1,4}", sizes[0]) and int(sizes[0]) <= BODY and not any(h == b"transfer-encoding" for h, _ in scope["headers"])
+    return len(sizes) == 1 and re.fullmatch(rb"[0-9]{1,4}", sizes[0]) and int(sizes[0]) <= most and not any(h == b"transfer-encoding" for h, _ in scope["headers"])
 
 def visitor(scope):
     """Who to count a request against. An IPv6 home has a whole block of addresses, so the block counts as one."""
     a = who(scope)[1]
     return str(ip.ip_network(f"{a}/64", strict=False)) if a and a.version == 6 else str(a)
+
+def renewing(send, key):
+    """Send the cookie again now and then, so a device in use stays signed in."""
+    async def go(m):
+        if m["type"] == "http.response.start": m = {**m, "headers": [*m["headers"], (b"set-cookie", login.cookie(key).encode())]}
+        await send(m)
+    return go
 
 class Gate:
     """Wraps the whole app. From outside, only what is listed here gets through."""
@@ -102,17 +111,23 @@ class Gate:
         if scope["type"] == "lifespan": return await self.app(scope, receive, send)
         if scope["type"] != "http": return      # there are no websockets
         home, addr, how = who(scope); path, get = scope["path"], scope["method"] in ("GET", "HEAD")
+        # Signing in counts only over https through the NAS's proxy, with a clear address, so a key is never sent in the open
+        secure = how == "proxy" and [v for h, v in scope["headers"] if h == b"x-forwarded-proto"] == [b"https"]
+        device = await asyncio.to_thread(login.find, scope["headers"]) if secure and any(h == b"cookie" for h, _ in scope["headers"]) else None
+        scope = {**scope, "nightwatch": {"home": home, "secure": secure, "device": device, "visitor": visitor(scope)}}
+        if device and not home and (key := (device["id"], str(addr))) not in _seen: _seen.add(key); log.info("full view for %s, signed in as %r", addr, device["name"])
+        if device and device["fresh"] and not path.startswith("/api/login"): send = renewing(send, device["key"])
         if path == "/api/access" and get:
             # A visitor may see their own address, but not one that belongs to this network
             shown = str(addr) if addr and (home or addr.is_global) else "unknown, or the router or NAS itself"
-            return await JSONResponse({"view": "home" if home else "outside", "address": shown, "via": how}, headers={"Cache-Control": "no-store"})(scope, receive, send)
-        if home: return await self.app(scope, receive, send)
+            return await JSONResponse({"view": "home" if home else "signed in" if device else "outside", "address": shown, "via": how}, headers={"Cache-Control": "no-store"})(scope, receive, send)
+        if home or device: return await self.app(scope, receive, send)
         if get and path in ("/", "/index.html"):
             return await FileResponse(self.static / "public.html", headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})(scope, receive, send)
         if get and IMG.match(path): scope = {**scope, "query_string": b"view=thumb"}       # the full frame shows the gear
-        elif scope["method"] == "POST" and path == HERE and small(scope): pass
+        elif scope["method"] == "POST" and path in SEND and small(scope, SEND[path]): pass
         elif not (get and (path in ("/api/public/tonight", "/api/health") or path in self.files())):
-            return await JSONResponse({"detail": "Only available on the home network", "outside": True}, 403, headers={"Cache-Control": "no-store"})(scope, receive, send)
+            return await JSONResponse({"detail": "Only available at home or when signed in", "outside": True}, 403, headers={"Cache-Control": "no-store"})(scope, receive, send)
         await self.app(scope, receive, send)
 
     def files(self): return {f"/{p.name}" for p in self.static.iterdir() if p.is_file()}

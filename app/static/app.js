@@ -5,6 +5,7 @@ import { photoBox } from './photo.js';
 import { kindName, desig, fullName, title, nick } from './names.js';
 import { logPage, exposure } from './library.js';
 import { siteSheet, siteList, compareHTML } from './sites.js';
+import { loginBox } from './login.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const view = $('#view'), sheet = $('#sheet'), app = $('#app');
@@ -456,8 +457,8 @@ async function renderSettings() {
   <section class="block"><h2>Sites</h2><div id="sitelist"></div></section>
   <section class="block"><h2>Rigs</h2><div id="riglist"></div></section>
   <section class="block"><h2>Equipment</h2><p>Everything you own, saved once. Rigs are built from it.</p><div id="kitlist"></div></section>
-  <section class="block" id="install" hidden></section><p class="note" style="color:var(--faint);font-size:13.5px">Gear numbers are typical published values, and you can edit any of them. Weather from Open-Meteo and 7Timer. Images from the Digitized Sky Survey and the Mellinger Milky Way panorama via CDS. Maps from OpenStreetMap contributors. Catalog positions from OpenNGC (CC BY-SA 4.0) and Stellarium. Star map from d3-celestial.</p></div>`;
-  siteList(siteCtx, $('#sitelist'), s, addSite); rigList(siteCtx, $('#riglist'), $('#kitlist'), s); renderInstall();
+  <section class="block" id="away"></section><section class="block" id="install" hidden></section><p class="note" style="color:var(--faint);font-size:13.5px">Gear numbers are typical published values, and you can edit any of them. Weather from Open-Meteo and 7Timer. Images from the Digitized Sky Survey and the Mellinger Milky Way panorama via CDS. Maps from OpenStreetMap contributors. Catalog positions from OpenNGC (CC BY-SA 4.0) and Stellarium. Star map from d3-celestial.</p></div>`;
+  siteList(siteCtx, $('#sitelist'), s, addSite); rigList(siteCtx, $('#riglist'), $('#kitlist'), s); renderInstall(); loginBox(siteCtx, $('#away'));
 }
 /* Shell */
 async function load() { const r = await api(`api/tonight${S.site ? `?site=${encodeURIComponent(S.site)}` : ''}`).catch(e => { if (e.status === 404 && S.site) { S.site = null; return api('api/tonight'); } throw e; }); S.data = r; S.site = r.site.id; S.loaded = Date.now(); renderSites(); }

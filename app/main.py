@@ -11,7 +11,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
-from . import access, engine, kit, library, public, weather
+from . import access, engine, kit, library, login, public, weather
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -41,6 +41,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS flags(target TEXT PRIMARY KEY, flag TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS picks(night TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY(night, target));""")
         c.executescript(library.SCHEMA)
+        c.executescript(login.SCHEMA)
         if "gear" not in [r["name"] for r in c.execute("PRAGMA table_info(log)")]:
             c.execute("ALTER TABLE log ADD COLUMN gear TEXT NOT NULL DEFAULT ''")
         for old_id, new_id in MERGED.items():
@@ -57,6 +58,8 @@ def query(sql, *a):
     try:
         with c: return [dict(r) for r in c.execute(sql, a).fetchall()]
     finally: c.close()
+
+login.query = query
 
 LEGACY_GEAR = {"id": "main", "name": "Apertura 75Q + ASI2600MC Air", "scope": "Apertura 75Q", "camera": "ZWO ASI2600MC Air", "aperture": 75,
                "focal": 405, "reducer": 1, "obstruction": 0, "pixel": 3.76, "px_w": 6248, "px_h": 4176, "read_noise": 1.5, "qe": 80, "ha_pass": 100,
@@ -585,5 +588,6 @@ async def public_here(request: Request):
         HERE["body"][lat, lon, body.sky] = (time.monotonic(), out)
     return out
 
+app.include_router(login.router)
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
 app.add_middleware(access.Gate, static=STATIC)      # added last, so it runs before everything else

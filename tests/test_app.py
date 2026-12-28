@@ -1,7 +1,4 @@
 import copy, json, os, tempfile
-os.environ["DATA_DIR"] = tempfile.mkdtemp()
-os.environ["IMAGES_DIR"] = tempfile.mkdtemp()
-os.environ["HOME_SUBNET"] = "192.168.1.0/24"
 from datetime import date, datetime, timezone
 import httpx, numpy as np, pytest
 from fastapi.testclient import TestClient
