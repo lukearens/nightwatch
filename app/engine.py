@@ -78,9 +78,9 @@ def _precess(ra, dec, jyear):
             dec + t * 20.04 * np.cos(r) / 3600)
 
 def night_of(now: datetime, tz: str) -> date:
-    """The observing night containing or following this moment. Mornings from 9 am look ahead."""
+    """The observing night containing or following this moment. Mornings from 7 am look ahead."""
     loc = now.astimezone(ZoneInfo(tz))
-    return loc.date() if loc.hour >= 9 else loc.date() - timedelta(days=1)
+    return loc.date() if loc.hour >= 7 else loc.date() - timedelta(days=1)
 
 @lru_cache(maxsize=128)
 def night(lat, lon, elev, tz, day: date, step=STEP_MIN):

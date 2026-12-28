@@ -53,7 +53,7 @@ def test_bright_moon_lowers_broadband():
 
 def test_night_rollover():
     f = lambda h, d=23: e.night_of(datetime(2026, 12, d, h, tzinfo=timezone.utc), "America/Chicago")
-    assert f(16) == date(2026, 12, 23)      # 10 am looks ahead to tonight
+    assert f(13) == date(2026, 12, 23) and f(12) == date(2026, 12, 22)      # 7 am looks ahead to tonight, 6 am does not
     assert f(8, 24) == date(2026, 12, 23)   # 2 am is still the same night
 
 def test_optics_and_mosaic():

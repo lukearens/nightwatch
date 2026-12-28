@@ -429,7 +429,7 @@ def set_flag(tid: str, body: Flag):
 
 @app.put("/api/target/{tid}/tonight")
 def set_pick(tid: str, body: Pick):
-    """Choose a target for tonight. Choices belong to one night, so they are gone when the next one starts at 9 am."""
+    """Choose a target for tonight. Choices belong to one night, so they are gone when the next one starts at 7 am."""
     if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
     night = engine.night_of(datetime.now(timezone.utc), pick_site(load_settings(), body.site)["tz"]).isoformat()
     query("DELETE FROM picks WHERE night<?", (date.fromisoformat(night) - timedelta(days=2)).isoformat())
