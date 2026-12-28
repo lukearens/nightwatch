@@ -48,7 +48,7 @@ place(); load();
 /* The owner can sign in for the full app */
 const form = $('#login form'), note = $('#login [role=status]'), ua = navigator.userAgent;
 const device = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows PC' : 'Browser';
-$('#login').ontoggle = e => { if (e.target.open) form.password.focus(); };
+$('#signin').onclick = e => { const open = $('#login').hidden; $('#login').hidden = !open; e.currentTarget.setAttribute('aria-expanded', open); if (open) form.password.focus(); };
 form.onsubmit = async e => {
   e.preventDefault(); const b = $('#login button'); b.disabled = true; note.textContent = 'Signing in';
   try {
