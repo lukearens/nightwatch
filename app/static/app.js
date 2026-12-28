@@ -214,6 +214,12 @@ function weatherSummary(d) {
     [temps.length && Math.max(...temps) < 1 ? 'Snow' : 'Rain', wet == null ? 'n/a' : `${Math.round(wet)}%`], ['Seeing', word(avg('seeing'))], ['Transparency', word(avg('transparency'))]];
   return tiles.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
 }
+/* Forecasts give where the wind comes from. The arrow points where it is going. A calm hour has no direction worth showing. */
+const windFrom = h => h.dir == null || Math.round(h.wind * .6214) < 1 ? '' : ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(h.dir / 45) % 8];
+const windArrow = h => windFrom(h) ? `<svg class="wd" viewBox="0 0 20 20" style="transform:rotate(${Math.round(h.dir + 180) % 360}deg)" aria-hidden="true"><path d="M10 17V3.500M5.500 8 10 3.500 14.500 8"/></svg>` : '';
+/* Dew, or frost below freezing, once the air is close to its dew point. The night summary uses the same limits. */
+const dewRisk = h => { const gap = h.temp == null || h.dew == null ? 99 : h.temp - h.dew; return gap < 5 ? [h.temp < 0 ? 'Frost' : 'Dew', gap < 2.5 ? 'likely' : 'possible'] : null; };
+const dewIcon = h => { const r = dewRisk(h); return r ? `<svg class="dw ${r[1]}" viewBox="0 0 20 20" aria-hidden="true"><path d="${r[0] === 'Dew' ? 'M10 2.500c3 4 5 6.500 5 9.500a5 5 0 0 1-10 0c0-3 2-5.500 5-9.500Z' : 'M10 2v16M3 6l14 8M17 6 3 14'}"/></svg>` : '<i></i>'; };
 /* One column per hour, centered under that hour on the timeline. Narrow screens show every other hour. */
 function hourly(d) {
   const [a, b] = span(), e = d.events, room = innerWidth <= 940 ? innerWidth - 32 : stacked.matches ? innerWidth - 72 : Math.max(420, (Math.min(innerWidth, 1500) - 96) * .505), px = room / (b - a) * 3600;
@@ -224,7 +230,7 @@ function hourly(d) {
     return `<div class="tl-hours num">${out}</div>`;
   }
   const clear = h => h.cloud <= 35 && (h.precip || 0) < 30, name = u => px * step >= 42 ? hr(u) : hr(u).replace(' ', '').toLowerCase().replace('m', '');
-  return `<div class="wx-cols num">${hs.map(h => `<button data-t="${h.t}" class="${h.t >= s - 1800 && h.t <= f + 1800 ? '' : 'dusk'}" style="left:${(h.t - half - a) / (b - a) * 100}%;width:${half * 2 / (b - a) * 100}%" aria-label="${hr(h.t)}, ${WX[wxKind(h)].toLowerCase()}, ${h.cloud}% cloud${h.temp == null ? '' : `, ${F(h.temp)}`}${h.wind == null ? '' : `, wind ${mph(h.wind)}`}"><span>${name(h.t)}</span>${wxSVG(wxKind(h))}<b class="${clear(h) ? 'ok' : ''}" style="--c:${(.08 + h.cloud / 100 * .42).toFixed(2)}">${h.cloud}</b><span>${h.temp == null ? '' : Math.round(h.temp * 9 / 5 + 32) + '°'}</span><span>${h.wind == null ? '' : Math.round(h.wind * .6214)}</span></button>`).join('')}</div>`;
+  return `<div class="wx-cols num ${hs.some(h => h.rh != null) ? 'hum' : ''} ${hs.some(dewRisk) ? 'dew' : ''}">${hs.map(h => `<button data-t="${h.t}" class="${h.t >= s - 1800 && h.t <= f + 1800 ? '' : 'dusk'}" style="left:${(h.t - half - a) / (b - a) * 100}%;width:${half * 2 / (b - a) * 100}%" aria-label="${hr(h.t)}, ${WX[wxKind(h)].toLowerCase()}, ${h.cloud}% cloud${h.temp == null ? '' : `, ${F(h.temp)}`}${h.wind == null ? '' : `, wind ${mph(h.wind)}${windFrom(h) && ` from the ${windFrom(h)}`}`}${h.rh == null ? '' : `, humidity ${Math.round(h.rh)}%`}${dewRisk(h) ? `, ${dewRisk(h).join(' ').toLowerCase()}` : ''}"><span>${name(h.t)}</span>${wxSVG(wxKind(h))}<b class="${clear(h) ? 'ok' : ''}" style="--c:${(.08 + h.cloud / 100 * .42).toFixed(2)}">${h.cloud}</b><span>${h.temp == null ? '' : Math.round(h.temp * 9 / 5 + 32) + '°'}</span><span class="wn">${h.wind == null ? '' : Math.round(h.wind * .6214)}${windArrow(h)}</span><span>${h.rh == null ? '' : Math.round(h.rh)}</span>${dewIcon(h)}</button>`).join('')}</div>`;
 }
 /* What each cloud model expects, and whether they tell the same story */
 const AGREE = { agree: 'Cloud models agree', mostly: 'Cloud models mostly agree', split: 'Cloud models disagree' };
@@ -236,6 +242,7 @@ function models(d) {
   <div id="cm" ${open ? '' : 'hidden'}>${c.models.map(m => `<div class="cm-row"><span>${m.name}</span><div role="img" aria-label="${m.name}, ${H(m.clear)} clear while dark">${m.hours.filter(([t]) => t - half >= a - 300 && t + half <= b + 300).map(cell).join('')}</div></div>`).join('')}<p class="tl-cap">Green is clear, brighter gray is more cloud.${d.weather.source !== '7Timer' && c.models.some(m => m.name === 'HRRR') ? ' The verdict uses HRRR.' : ''}</p></div>`;
 }
 function timeline(d) {
+  const [lo, hi] = span(), dews = ['Dew', 'Frost'].filter(k => d.weather.hours.some(h => h.t >= lo - 1800 && h.t <= hi + 1800 && dewRisk(h)?.[0] === k));
   const [a, b] = span(), X = t => (t - a) / (b - a) * 1000, tr = d.track, w = d.weather.hours;
   const col = s => s < -18 ? '#0b1220' : s < -12 ? '#14243d' : s < -6 ? '#24426a' : s < 0 ? '#5a6d92' : '#c99b76';
   let stops = ''; for (let i = 0; i <= 24; i++) { const t = a + (b - a) * i / 24, j = Math.min(tr.sun.length - 1, Math.max(0, Math.round((t - tr.unix[0]) / 1800))); stops += `<stop offset="${i / 24}" stop-color="${col(tr.sun[j])}"/>`; }
@@ -255,7 +262,7 @@ function timeline(d) {
   return `<div class="tl-track"><svg viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="54" fill="url(#tl)"/><polygon points="${mp.length ? `${mp[0][0]},54 ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},54` : ''}" fill="#f2c879" opacity=".2"/><polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${cl}</svg></div>
   <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div>${hourly(d)}
   ${seq ? `<div class="tl-seq" data-rows="${rows.length}" style="--n:${rows.length}">${seq}</div>` : ''}${models(d)}
-  <p class="tl-cap">${w.length ? 'Cloud %, temperature, wind in mph. Green is clear enough to shoot.' : d.ahead ? 'Weather is left out when you plan another night.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run. ' + [d.sequence.some(s => s.pick) ? 'The flag marks your picks.' : '', d.sequence.some(s => s.prime && !s.pick && !s.near) ? 'The star marks the prime target, the best of the night.' : ''].filter(Boolean).join(' ') : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
+  <p class="tl-cap">${w.length ? `Rows are cloud %, temperature, wind in mph${w.some(windFrom) ? ' with an arrow for the way it blows' : ''}${w.some(h => h.rh != null) ? ' and humidity %' : ''}. Green is clear enough to shoot.${dews.length ? ` A ${[dews.includes('Dew') ? 'drop' : '', dews.includes('Frost') ? 'snowflake' : ''].filter(Boolean).join(' or ')} means ${dews.join(' or ').toLowerCase()} is likely, or possible if faint.` : ''}` : d.ahead ? 'Weather is left out when you plan another night.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run. ' + [d.sequence.some(s => s.pick) ? 'The flag marks your picks.' : '', d.sequence.some(s => s.prime && !s.pick && !s.near) ? 'The star marks the prime target, the best of the night.' : ''].filter(Boolean).join(' ') : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
 function setTime(u, instant) {
@@ -269,7 +276,7 @@ function setTime(u, instant) {
   const phase = sun < -18 ? 'Fully dark' : sun < -12 ? 'Nearly dark' : 'Twilight', see = k?.seeing ? `, ${k.seeing <= 3 ? 'good' : k.seeing <= 5 ? 'average' : 'poor'} seeing` : '', tr = k?.transparency ? `, ${k.transparency <= 3 ? 'good' : k.transparency <= 5 ? 'average' : 'poor'} transparency` : '';
   const kind = h ? wxKind(h) : '', now = $('.now-wx');
   if (now.dataset.k !== kind) { now.dataset.k = kind; now.innerHTML = kind && wxSVG(kind, WX[kind]); }
-  $('.cond').innerHTML = h ? `${/fog|rain|snow|storm/.test(kind) ? WX[kind] + ', ' : ''}${h.cloud}% cloud, ${F(h.temp)}, wind ${mph(h.wind)}<br>${phase}${see}${tr}` : phase;
+  $('.cond').innerHTML = h ? `${/fog|rain|snow|storm/.test(kind) ? WX[kind] + ', ' : ''}${h.cloud}% cloud, ${F(h.temp)}, wind ${mph(h.wind)}${windFrom(h) && ` from the ${windFrom(h)}`}<br>${h.rh == null ? '' : `Humidity ${Math.round(h.rh)}%${dewRisk(h) ? `, ${dewRisk(h).join(' ').toLowerCase()}` : ''}<br>`}${phase}${see}${tr}` : phase;
   S.dome?.setTime(u, instant); liveText();
 }
 let playing = 0;

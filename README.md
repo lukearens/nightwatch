@@ -71,6 +71,8 @@ Click a target in the sky, the list or the suggested run to focus it everywhere.
 
 The weather under the timeline lines up with it hour by hour. Click an hour to move the whole page to that time.
 
+Each hour shows cloud, temperature, wind with an arrow for the way it blows, and humidity. A drop or snowflake marks an hour when dew or frost is likely (air within 2.5 °C of its dew point), or possible if it is faint (within 5 °C).
+
 Each bar under the hours covers the whole time a target is well placed. The bright part is when to shoot it in the suggested run. A star marks the prime target, the best pick of the night, which gets the main slot. Bars with no bright part are the next best targets for the same hours. Bars that overlap are stacked, and ones that do not share a row. Targets that would be tiny in your frame, under 8% of its width or height, are never suggested, so late hours can stay open when nothing bigger is up. They stay in the list with a low score, and you can still pick them yourself.
 
 To plan another night, use the arrows or tap the date above the summary. The plan, scores and times are worked out for that night at the selected site, up to five years ahead. Weather is always left out, even when there is a forecast, so everything assumes a clear sky. **Shoot that night** saves a pick for that date.

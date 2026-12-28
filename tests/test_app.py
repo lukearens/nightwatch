@@ -145,7 +145,7 @@ def test_models_reach_the_page_and_may_fail(tmp_path):
     assert second["hours"] and second["models"] == first["models"]      # a failed comparison keeps the last one
 
 def test_backup_forecast():
-    step = lambda p, c: {"timepoint": p, "cloudcover": c, "temp2m": -5, "rh2m": 12, "wind10m": {"speed": 2}}
+    step = lambda p, c: {"timepoint": p, "cloudcover": c, "temp2m": -5, "rh2m": 12, "wind10m": {"speed": 2, "direction": "NW"}}
     r = weather.backup_hours({"init": "2026122312", "dataseries": [step(3, 1), step(6, 9), step(9, 9), {"timepoint": 12, "cloudcover": -9999}]})
     assert len(r) == 6 and r[0]["cloud"] == 3 and r[3]["cloud"] == 97 and -8.5 < r[0]["dew"] < -7
 
@@ -568,3 +568,9 @@ def test_planning_another_night_leaves_weather_out(client):
         pick = lambda q="": by(client.get("/api/tonight" + q).json()["targets"])["m42"]["pick"]; assert pick(f"?day={day}") and not pick()
     finally: main.query("DELETE FROM picks")
     assert client.get("/api/tonight?day=9999-01-01").status_code == 422
+
+def test_wind_direction(client):
+    assert all(h["dir"] == 10 for h in client.get("/api/tonight").json()["weather"]["hours"])
+    row = lambda p, way: {"timepoint": p, "cloudcover": 1, "temp2m": 0, "rh2m": 5, "wind10m": {"speed": 2, "direction": way}}
+    hours = weather.backup_hours({"init": "2026122312", "dataseries": [row(3, "NW"), row(6, "??"), row(9, "N"), row(12, "N")]})
+    assert [h["dir"] for h in hours] == [315] * 3 + [None] * 3 + [0] * 3
