@@ -53,7 +53,7 @@ def test_bright_moon_lowers_broadband():
 
 def test_night_rollover():
     f = lambda h, d=23: e.night_of(datetime(2026, 12, d, h, tzinfo=timezone.utc), "America/Chicago")
-    assert f(13) == date(2026, 12, 23) and f(12) == date(2026, 12, 22)      # 7 am looks ahead to tonight, 6 am does not
+    assert f(12) == date(2026, 12, 23) and f(11) == date(2026, 12, 22)      # 6 am looks ahead to tonight, 5 am does not
     assert f(8, 24) == date(2026, 12, 23)   # 2 am is still the same night
 
 def test_optics_and_mosaic():
@@ -591,7 +591,7 @@ def test_sunset_is_timed_and_aimed():
     assert m["sunset"][0] == ev["sunset"] and 232 < m["sunset"][1] < 242 and m["sunrise"][0] == ev["sunrise"] and 118 < m["sunrise"][1] < 128
     june = glow.moments(HOME, date(2027, 6, 21), 0); assert 298 < june["sunset"][1] < 310
     assert glow.moments(HOME, day, ev["sunset"] + 3000)["sunset"] is None
-    last = e.events(e.site_night(HOME, date(2026, 12, 30)))["sunrise"]; assert glow.moments(HOME, day, last - 600)["sunrise"][0] == last        # after 7 am, before the Sun is up
+    last = e.events(e.site_night(HOME, date(2026, 12, 30)))["sunrise"]; assert glow.moments(HOME, day, last - 600)["sunrise"][0] == last        # after 6 am, before the Sun is up
 
 def test_sunset_forecast(client, monkeypatch):
     from app import glow

@@ -441,7 +441,7 @@ def set_flag(tid: str, body: Flag):
 
 @app.put("/api/target/{tid}/tonight")
 def set_pick(tid: str, body: Pick):
-    """Choose a target for tonight or a later night. Choices belong to one night, so they are gone when the next one starts at 7 am."""
+    """Choose a target for tonight or a later night. Choices belong to one night, so they are gone when the next one starts at 6 am."""
     if tid not in engine.BY_ID: raise HTTPException(404, "Unknown target")
     now = engine.night_of(datetime.now(timezone.utc), pick_site(load_settings(), body.site)["tz"])
     if not 0 <= ((body.night or now) - now).days <= MOST_DAYS: raise HTTPException(422, "Pick tonight or a later night")

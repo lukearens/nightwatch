@@ -45,7 +45,7 @@ def moments(site, day, now):
         ng = engine.site_night(site, d); t = engine.events(ng)[name]
         return (t, float(np.interp(t, ng["unix"], ng["sun_az"]))) if t else None
     down, up, last = at(day, "sunset"), at(day, "sunrise"), at(day - engine.timedelta(days=1), "sunrise")
-    if last and now < last[0] + 1800: up = last         # the night rolls over at 7 am, which can be before the Sun is up
+    if last and now < last[0] + 1800: up = last         # the night rolls over at 6 am, which can be before the Sun is up
     return {"sunset": down if down and now < down[0] + 2400 else None, "sunrise": up if up and now < up[0] + 1800 else None}
 
 async def _fetch(site, when, client):
