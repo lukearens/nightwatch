@@ -66,7 +66,8 @@ function wirePics(root) { $$('img[data-src]', root).forEach(i => picSeen.observe
 
 /* Tonight, or another night chosen on the page */
 const nite = () => S.data.ahead ? 'that night' : 'tonight', Nite = () => S.data.ahead ? 'That night' : 'Tonight';
-const span = () => [S.data.events.sunset ?? S.data.t0 + 6 * 3600, S.data.events.sunrise ?? S.data.t0 + 18 * 3600];
+const EDGE = 1500;       // seconds of daylight at each end, so sunset and sunrise have room
+const span = () => { const { sunset, sunrise } = S.data.events; return [sunset ? sunset - EDGE : S.data.t0 + 6 * 3600, sunrise ? sunrise + EDGE : S.data.t0 + 18 * 3600]; };
 function verdictText(d) {
   const v = d.verdict, e = d.events, b = [];
   if (v.status === 'unknown') b.push('The forecast could not be loaded, so rankings assume a clear sky.');
@@ -226,14 +227,18 @@ const cloudText = h => { const l = layered(h) && h.cloud >= 15 ? LAYERS.filter((
 /* One column per hour, centered under that hour on the timeline. Narrow screens show every other hour. */
 function hourly(d) {
   const [a, b] = span(), e = d.events, room = innerWidth <= 940 ? innerWidth - 32 : stacked.matches ? innerWidth - 72 : Math.max(420, (Math.min(innerWidth, 1500) - 96) * .505), px = room / (b - a) * 3600;
-  const step = px < 22 ? 2 : 1, half = 1800 * step, s = e.dark_start || a, f = e.dark_end || b;
-  const hs = d.weather.hours.filter(h => h.t - half >= a - 300 && h.t + half <= b + 300).filter((h, i) => i % step === 0);
+  const step = px < 21 ? 2 : 1, half = 1800 * step, s = e.dark_start || a, f = e.dark_end || b;
+  const from = e.sunset ? e.sunset + 1200 : a - 300, to = e.sunrise ? e.sunrise - 1200 : b + 300;
+  const hs = d.weather.hours.filter(h => h.t - half >= from && h.t + half <= to).filter((h, i) => i % step === 0);
   if (!hs.length) {
     let out = ''; for (let t = Math.ceil(a / 3600) * 3600; t < b; t += 7200) { const x = (t - a) / (b - a) * 100; if (x > 3 && x < 97) out += `<span style="left:${x}%">${hr(t)}</span>`; }
     return `<div class="tl-hours num">${out}</div>`;
   }
+  /* A tile runs from the end of the timeline to the nearest hour, but no wider than about an hour and a half */
+  const pc = t => (t - a) / (b - a) * 100, l = Math.min(hs[0].t - half, a + 5400), r = Math.max(hs.at(-1).t + half, b - 5400);
+  const sun = [['sunset', a, l], ['sunrise', r, b]].filter(([k]) => e[k]).map(([k, x, y]) => `<button class="sun" data-sun="${k}" data-t="${e[k]}" style="left:${pc(x)}%;width:${pc(y) - pc(x)}%"></button>`).join('');
   const clear = h => h.cloud <= 35 && (h.precip || 0) < 30, name = u => px * step >= 42 ? hr(u) : hr(u).replace(' ', '').toLowerCase().replace('m', '');
-  return `<div class="wx-cols num ${hs.some(h => h.rh != null) ? 'hum' : ''} ${hs.some(dewRisk) ? 'dew' : ''}">${hs.map(h => `<button data-t="${h.t}" class="${h.t >= s - 1800 && h.t <= f + 1800 ? '' : 'dusk'}" style="left:${(h.t - half - a) / (b - a) * 100}%;width:${half * 2 / (b - a) * 100}%" aria-label="${hr(h.t)}, ${WX[wxKind(h)].toLowerCase()}, ${cloudText(h)}${h.temp == null ? '' : `, ${F(h.temp)}`}${h.wind == null ? '' : `, wind ${mph(h.wind)}${windFrom(h) && ` from the ${windFrom(h)}`}`}${h.rh == null ? '' : `, humidity ${Math.round(h.rh)}%`}${dewRisk(h) ? `, ${dewRisk(h).join(' ').toLowerCase()}` : ''}"><span>${name(h.t)}</span>${wxSVG(wxKind(h))}<b class="${clear(h) ? 'ok' : ''}" style="--c:${(.08 + h.cloud / 100 * .42).toFixed(2)}">${h.cloud}</b><span>${h.temp == null ? '' : Math.round(h.temp * 9 / 5 + 32) + '°'}</span><span class="wn">${h.wind == null ? '' : Math.round(h.wind * .6214)}${windArrow(h)}</span><span>${h.rh == null ? '' : Math.round(h.rh)}</span>${dewIcon(h)}</button>`).join('')}</div>`;
+  return `<div class="wx-cols num ${hs.some(h => h.rh != null) ? 'hum' : ''} ${hs.some(dewRisk) ? 'dew' : ''}">${hs.map(h => `<button data-t="${h.t}" class="${h.t >= s - 1800 && h.t <= f + 1800 ? '' : 'dusk'}" style="left:${(h.t - half - a) / (b - a) * 100}%;width:${half * 2 / (b - a) * 100}%" aria-label="${hr(h.t)}, ${WX[wxKind(h)].toLowerCase()}, ${cloudText(h)}${h.temp == null ? '' : `, ${F(h.temp)}`}${h.wind == null ? '' : `, wind ${mph(h.wind)}${windFrom(h) && ` from the ${windFrom(h)}`}`}${h.rh == null ? '' : `, humidity ${Math.round(h.rh)}%`}${dewRisk(h) ? `, ${dewRisk(h).join(' ').toLowerCase()}` : ''}"><span>${name(h.t)}</span>${wxSVG(wxKind(h))}<b class="${clear(h) ? 'ok' : ''}" style="--c:${(.08 + h.cloud / 100 * .42).toFixed(2)}">${h.cloud}</b><span>${h.temp == null ? '' : Math.round(h.temp * 9 / 5 + 32) + '°'}</span><span class="wn">${h.wind == null ? '' : Math.round(h.wind * .6214)}${windArrow(h)}</span><span>${h.rh == null ? '' : Math.round(h.rh)}</span>${dewIcon(h)}</button>`).join('')}${sun}</div>`;
 }
 /* What each cloud model expects, and whether they tell the same story */
 const AGREE = { agree: 'Cloud models agree', mostly: 'Cloud models mostly agree', split: 'Cloud models disagree' };
@@ -247,7 +252,7 @@ function models(d) {
 function timeline(d) {
   const [lo, hi] = span(), dews = ['Dew', 'Frost'].filter(k => d.weather.hours.some(h => h.t >= lo - 1800 && h.t <= hi + 1800 && dewRisk(h)?.[0] === k));
   const [a, b] = span(), X = t => (t - a) / (b - a) * 1000, tr = d.track, w = d.weather.hours;
-  const col = s => s < -18 ? '#0b1220' : s < -12 ? '#14243d' : s < -6 ? '#24426a' : s < 0 ? '#5a6d92' : '#c99b76';
+  const col = s => s < -18 ? '#0b1220' : s < -12 ? '#1a2148' : s < -6 ? '#45298f' : s < -2.5 ? '#a8327f' : s < 1 ? '#d9552f' : '#f09a4e';
   let stops = ''; for (let i = 0; i <= 24; i++) { const t = a + (b - a) * i / 24, j = Math.min(tr.sun.length - 1, Math.max(0, Math.round((t - tr.unix[0]) / 1800))); stops += `<stop offset="${i / 24}" stop-color="${col(tr.sun[j])}"/>`; }
   const lay = w.some(layered), T = lay ? 69 : 54;
   const mp = tr.unix.map((t, i) => [X(t), T - Math.max(0, tr.moon[i]) / 90 * (T - 4)]).filter(p => p[0] > -60 && p[0] < 1060);
@@ -268,7 +273,7 @@ function timeline(d) {
   return `<div class="tl-track"><svg viewBox="0 0 1000 ${T}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tl">${stops}</linearGradient></defs><rect width="1000" height="${T}" fill="url(#tl)"/>${lay ? cl : ''}<polygon points="${mp.length ? `${mp[0][0]},${T} ${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')} ${mp.at(-1)[0]},${T}` : ''}" fill="#f2c879" opacity="${lay ? 0 : .2}"/>${lay ? `<polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#06090f" stroke-width="4.5" opacity=".75" vector-effect="non-scaling-stroke"/>` : ''}<polyline points="${mp.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="#f2c879" stroke-width="${lay ? 2 : 1.5}" vector-effect="non-scaling-stroke"/>${lay ? '' : cl}</svg>${lay ? `<div class="tl-lay" aria-hidden="true">${LAYERS.map(([, n]) => `<span>${n}</span>`).join('')}</div>` : ''}</div>
   <input type="range" id="scrub" title="" min="${Math.floor(a / 60) * 60}" max="${Math.ceil(b / 60) * 60}" step="60" aria-label="Time of night"><div class="tl-head"></div>${hourly(d)}
   ${seq ? `<div class="tl-seq" data-rows="${rows.length}" style="--n:${rows.length}">${seq}</div>` : ''}${models(d)}
-  <p class="tl-cap">${w.length ? `${lay ? 'The top strip shows high, middle and low cloud, brighter where there is more. ' : ''}Rows are ${lay ? 'total ' : ''}cloud %, temperature, wind in mph${w.some(windFrom) ? ' with an arrow for the way it blows' : ''}${w.some(h => h.rh != null) ? ' and humidity %' : ''}. Green is clear enough to shoot.${dews.length ? ` A ${[dews.includes('Dew') ? 'drop' : '', dews.includes('Frost') ? 'snowflake' : ''].filter(Boolean).join(' or ')} means ${dews.join(' or ').toLowerCase()} is likely, or possible if faint.` : ''}` : d.ahead ? 'Weather is left out when you plan another night.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run. ' + [d.sequence.some(s => s.pick) ? 'The flag marks your picks.' : '', d.sequence.some(s => s.prime && !s.pick && !s.near) ? 'The star marks the prime target, the best of the night.' : ''].filter(Boolean).join(' ') : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
+  <p class="tl-cap">${w.length ? `${lay ? 'The top strip shows high, middle and low cloud, brighter where there is more. ' : ''}Rows are ${lay ? 'total ' : ''}cloud %, temperature, wind in mph${w.some(windFrom) ? ' with an arrow for the way it blows' : ''}${w.some(h => h.rh != null) ? ' and humidity %' : ''}. Green is clear enough to shoot. Tap the sunset or sunrise tile to see why it is rated that way.${dews.length ? ` A ${[dews.includes('Dew') ? 'drop' : '', dews.includes('Frost') ? 'snowflake' : ''].filter(Boolean).join(' or ')} means ${dews.join(' or ').toLowerCase()} is likely, or possible if faint.` : ''}` : d.ahead ? 'Weather is left out when you plan another night.' : 'The forecast could not be loaded. It tries again every few minutes.'} Gold line is the Moon.${seq ? ' Named bars show when each target is well placed, and the bright part is when to shoot it in the suggested run. ' + [d.sequence.some(s => s.pick) ? 'The flag marks your picks.' : '', d.sequence.some(s => s.prime && !s.pick && !s.near) ? 'The star marks the prime target, the best of the night.' : ''].filter(Boolean).join(' ') : ''}${w.length ? ` Updated ${clock(d.weather.fetched)}.` : ''}</p>`;
 }
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3.2v13.6L16.5 10z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4.5 3h4v14h-4zM11.5 3h4v14h-4z"/></svg>';
 function setTime(u, instant) {
@@ -279,10 +284,11 @@ function setTime(u, instant) {
   if (hour && !hour.classList.contains('on')) { $('.wx-cols .on')?.classList.remove('on'); hour.classList.add('on'); }
   const near = (l, gap) => l.length ? l.reduce((m, h) => Math.abs(h.t - u) < Math.abs(m.t - u) ? h : m) : null;
   const h = near(S.data.weather.hours), k = near(S.data.weather.sky), sun = S.data.track.sun[Math.round((u - S.data.track.unix[0]) / 1800)];
-  const phase = sun < -18 ? 'Fully dark' : sun < -12 ? 'Nearly dark' : 'Twilight', see = k?.seeing ? `, ${k.seeing <= 3 ? 'good' : k.seeing <= 5 ? 'average' : 'poor'} seeing` : '', tr = k?.transparency ? `, ${k.transparency <= 3 ? 'good' : k.transparency <= 5 ? 'average' : 'poor'} transparency` : '';
+  const phase = sun < -18 ? 'Fully dark' : sun < -12 ? 'Nearly dark' : sun < -.8 ? 'Twilight' : 'Sun is up', see = k?.seeing ? `, ${k.seeing <= 3 ? 'good' : k.seeing <= 5 ? 'average' : 'poor'} seeing` : '', tr = k?.transparency ? `, ${k.transparency <= 3 ? 'good' : k.transparency <= 5 ? 'average' : 'poor'} transparency` : '';
   const kind = h ? wxKind(h) : '', now = $('.now-wx');
   if (now.dataset.k !== kind) { now.dataset.k = kind; now.innerHTML = kind && wxSVG(kind, WX[kind]); }
   $('.cond').innerHTML = h ? `${/fog|rain|snow|storm/.test(kind) ? WX[kind] + ', ' : ''}${cloudText(h)}, ${F(h.temp)}, wind ${mph(h.wind)}${windFrom(h) && ` from the ${windFrom(h)}`}<br>${h.rh == null ? '' : `Humidity ${Math.round(h.rh)}%${dewRisk(h) ? `, ${dewRisk(h).join(' ').toLowerCase()}` : ''}<br>`}${phase}${see}${tr}` : phase;
+  if (hour?.dataset.sun) { const x = glowOf(hour.dataset.sun); $('.cond').innerHTML = `<b>${x.name} ${clock(x.t)}</b>${x.rating ? `, ${GLOW[x.rating][1]}<br>${esc(x.why)}` : ''}${h ? `<br>${cloudText(h)}, ${F(h.temp)}, wind ${mph(h.wind)}` : ''}`; }
   S.dome?.setTime(u, instant); liveText();
 }
 let playing = 0;
@@ -303,13 +309,13 @@ async function toggleFilter(id) {
   try { await api(`api/rig/${g.id}/filters`, 'PUT', { on }); compareCache = {}; await load(); } catch (e) { toast(e.message); }
   toggling = false; if (S.tab === 'tonight') { renderTonight(); $(`#ff [data-f="${id}"]`)?.focus({ preventScroll: true }); }
 }
-/* How colorful sunset and sunrise may be. The times show at once, and the ratings arrive a moment later. */
-const GLOW = { good: 'Good chance of color', fair: 'Some color possible', poor: 'Little color likely' };
-function glowHTML(d) {
-  if (d.ahead) return ''; const e = d.events, now = Date.now() / 1000, g = S.glow?.site === d.site.id && S.glow.day === d.day ? S.glow : null;
-  const got = g?.data || { sunset: e.sunset && now < e.sunset + 2400 ? { t: e.sunset } : null, sunrise: e.sunrise && now < e.sunrise + 1800 ? { t: e.sunrise } : null };
-  return ['sunset', 'sunrise'].filter(k => got[k]).map(k => { const x = got[k];
-    return `<div class="${x.rating || ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18.500h18M7 18.500a5 5 0 0 1 10 0M3.800 12.700l1.600 1M20.200 12.700l-1.600 1M12 ${k === 'sunset' ? '3v6.500M9.300 7 12 9.700 14.700 7' : '9.700V3.200M9.300 5.700 12 3l2.700 2.700'}"/></svg><p><b>${k === 'sunset' ? 'Sunset' : 'Sunrise'} ${clock(x.t)}</b>${x.rating ? `<strong>${GLOW[x.rating]}</strong><span>${esc(x.why)}</span>` : `<span>${g ? 'No color forecast right now' : 'Checking the clouds'}</span>`}</p></div>`; }).join('');
+/* Sunset and sunrise as tiles on the hour grid. The times show at once, and how colorful they may be arrives a moment later. */
+const GLOW = { good: ['Good color', 'good chance of color'], fair: ['Some color', 'some color possible'], poor: ['Little color', 'little color likely'] };
+const glowOf = k => { const d = S.data, g = S.glow; return { t: d.events[k], name: k === 'sunset' ? 'Sunset' : 'Sunrise', ...(g && g.site === d.site.id && g.day === d.day && g.data?.[k]?.rating ? g.data[k] : {}) }; };
+function paintSun() {
+  $$('.wx-cols .sun').forEach(b => { const k = b.dataset.sun, x = glowOf(k), r = GLOW[x.rating], say = `${x.name} ${clock(x.t)}${r ? `, ${r[1]}. ${x.why}` : ''}`;
+    b.classList.remove('good', 'fair', 'poor'); if (r) b.classList.add(x.rating); b.title = say; b.setAttribute('aria-label', say);
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18.500h18M7 18.500a5 5 0 0 1 10 0M3.800 12.700l1.600 1M20.200 12.700l-1.600 1M12 ${k === 'sunset' ? '3v6.500M9.300 7 12 9.700 14.700 7' : '9.700V3.200M9.300 5.700 12 3l2.700 2.700'}"/></svg><em>${clock(x.t).replace(/ .*/, '')}${r ? ` <b>${r[0]}</b>` : ''}</em>`; });
 }
 let glowing = '';
 async function loadGlow() {
@@ -317,7 +323,7 @@ async function loadGlow() {
   glowing = key; let data = null; try { data = await api(`api/glow?site=${encodeURIComponent(d.site.id)}`); } catch {}
   if (glowing === key) glowing = '';
   if (S.data.site.id !== d.site.id || S.data.day !== d.day) return;
-  S.glow = { site: d.site.id, day: d.day, at: Date.now(), data, ok: !!data && ['sunset', 'sunrise'].every(k => !data[k] || data[k].rating) }; const el = $('#glow'); if (el) el.innerHTML = glowHTML(S.data);
+  S.glow = { site: d.site.id, day: d.day, at: Date.now(), data, ok: !!data && ['sunset', 'sunrise'].every(k => !data[k] || data[k].rating) }; if ($('.wx-cols .sun')) { paintSun(); setTime(S.t, true); }
 }
 /* Choosing another night */
 const shift = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10), DAYS = 5 * 366;
@@ -347,7 +353,7 @@ function renderTonight() {
   view.innerHTML = `<div class="tonight"><section class="stage" aria-label="Sky tonight"><div class="dome"><canvas role="img" aria-label="Map of the sky overhead showing suggested targets. The same targets are in the list."></canvas></div><button id="fcard" hidden></button>
    <div class="clock"><button class="play" aria-label="Play the night">${PLAY}</button><time class="num"></time><div class="now"><div class="now-wx"></div><div class="cond num"></div></div></div><div class="timeline">${timeline(d)}</div></section>
    <section class="side"><div class="verdict">${dayBar(d)}<h1><i class="state ${d.verdict.status}"></i>${esc(d.verdict.title)}</h1><p>${esc(verdictText(d))}</p>
-   <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>${d.ahead ? 'Dark for' : 'Clear'}</dt><dd>${d.ahead ? H(e.dark_hours) : d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl>${e.polar_align ? `<p class="polar num"><b>Polar align from about ${clock(Math.round(e.polar_align / 300) * 300)}</b>${d.sequence.length ? `, then schedule ${esc(nick(d.targets.find(t => t.id === d.sequence[0].id)))} to start at <b>${clock(d.sequence[0].start)}</b>` : ', once the first stars are out'}.</p>` : ''}<div class="glow num" id="glow">${glowHTML(d)}</div></div>
+   <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>${d.ahead ? 'Dark for' : 'Clear'}</dt><dd>${d.ahead ? H(e.dark_hours) : d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl>${e.polar_align ? `<p class="polar num"><b>Polar align from about ${clock(Math.round(e.polar_align / 300) * 300)}</b>${d.sequence.length ? `, then schedule ${esc(nick(d.targets.find(t => t.id === d.sequence[0].id)))} to start at <b>${clock(d.sequence[0].start)}</b>` : ', once the first stars are out'}.</p>` : ''}</div>
    <dl class="wx-sum num" aria-label="Weather while it is dark">${weatherSummary(d)}</dl>
    <div class="rest"><p class="turn" id="turn" hidden></p><div id="hero"></div><div class="filters">${d.gear.filters.length > 1 ? `<div class="fset ${d.gear.wheel ? '' : 'one'}" id="ff" role="group" aria-label="${d.gear.wheel ? 'Filters in the wheel' : 'Filter on the camera'}">${d.gear.filters.map(f => `<button data-f="${f.id}" aria-pressed="${f.on}"><i aria-hidden="true"></i>${esc(f.name)}</button>`).join('')}</div>` : ''}
    <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -355,7 +361,7 @@ function renderTonight() {
    <button class="btn ${S.mine ? 'on' : ''}" id="mine" aria-pressed="${S.mine}">My list</button><button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
    ${dotKey()}<p class="fnote" id="fnote"></p><div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
   S.dome = new Dome($('.dome canvas'), d, id => focusTarget(id, true), calm);
-  renderList(); wireDays(); loadGlow();
+  renderList(); wireDays(); paintSun(); loadGlow();
   $('#scrub').addEventListener('input', ev => { play(false); setTime(+ev.target.value, true); });
   $('.play').onclick = () => play(!playing);
   $('.timeline').onclick = ev => {

@@ -292,7 +292,7 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
 
 @app.get("/api/glow")
 async def sunset_color(site: Optional[str] = None):
-    """How colorful the coming sunset and sunrise may be."""
+    """How colorful tonight's sunset and sunrise may be."""
     st = pick_site(load_settings(), site)
     return await glow.forecast(st, engine.night_of(datetime.now(timezone.utc), st["tz"]), app.state.http)
 

@@ -39,14 +39,10 @@ def rate(here, out, way):
     else: why = f"Cloud to the {way} may block the light"
     return {"rating": rating, "score": round(score, 2), "why": why}
 
-def moments(site, day, now):
-    """The next sunset and sunrise that go with this night, with the Sun's direction. Ones that are over are left out."""
-    def at(d, name):
-        ng = engine.site_night(site, d); t = engine.events(ng)[name]
-        return (t, float(np.interp(t, ng["unix"], ng["sun_az"]))) if t else None
-    down, up, last = at(day, "sunset"), at(day, "sunrise"), at(day - engine.timedelta(days=1), "sunrise")
-    if last and now < last[0] + 1800: up = last         # the night rolls over at 6 am, which can be before the Sun is up
-    return {"sunset": down if down and now < down[0] + 2400 else None, "sunrise": up if up and now < up[0] + 1800 else None}
+def moments(site, day):
+    """Sunset and sunrise of this night, each with the Sun's direction."""
+    ng = engine.site_night(site, day); ev = engine.events(ng)
+    return {k: (ev[k], float(np.interp(ev[k], ng["unix"], ng["sun_az"]))) for k in ("sunset", "sunrise") if ev[k]}
 
 async def _fetch(site, when, client):
     spots = [(round(site["lat"], 2), round(site["lon"], 2))] + [toward(site["lat"], site["lon"], az, km) for _, az in when.values() for km in STEPS]
@@ -67,8 +63,8 @@ async def _fetch(site, when, client):
     return out
 
 async def forecast(site, day, client):
-    """Ratings for the coming sunset and sunrise. A rating that could not be worked out is None, with the time still given."""
-    now = time.time(); when = {k: v for k, v in (await asyncio.to_thread(moments, site, day, now)).items() if v}
+    """Ratings for the night's sunset and sunrise. A rating that could not be worked out is None, with the time still given."""
+    now = time.time(); when = await asyncio.to_thread(moments, site, day)
     key = (site["lat"], site["lon"], *(int(t) for t, _ in when.values()))
     async with _lock:
         old = _kept.get(key)

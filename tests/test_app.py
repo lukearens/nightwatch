@@ -587,11 +587,9 @@ def test_sunset_color_rating():
 
 def test_sunset_is_timed_and_aimed():
     from app import glow
-    day = date(2026, 12, 31); ev = e.events(e.site_night(HOME, day)); m = glow.moments(HOME, day, ev["sunset"] - 3600)
+    day = date(2026, 12, 31); ev = e.events(e.site_night(HOME, day)); m = glow.moments(HOME, day)
     assert m["sunset"][0] == ev["sunset"] and 232 < m["sunset"][1] < 242 and m["sunrise"][0] == ev["sunrise"] and 118 < m["sunrise"][1] < 128
-    june = glow.moments(HOME, date(2027, 6, 21), 0); assert 298 < june["sunset"][1] < 310
-    assert glow.moments(HOME, day, ev["sunset"] + 3000)["sunset"] is None
-    last = e.events(e.site_night(HOME, date(2026, 12, 30)))["sunrise"]; assert glow.moments(HOME, day, last - 600)["sunrise"][0] == last        # after 6 am, before the Sun is up
+    assert 298 < glow.moments(HOME, date(2027, 6, 21))["sunset"][1] < 310
 
 def test_sunset_forecast(client, monkeypatch):
     from app import glow
