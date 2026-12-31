@@ -14,6 +14,7 @@ A self-hosted web app that suggests astrophotography targets for tonight. One us
 - `app/main.py`: FastAPI routes, settings, log, sky image proxy. Changes need the header `x-nightwatch: 1`.
 - `app/engine.py`: night geometry, sky brightness, exposure estimates, scoring.
 - `app/access.py`: decides who is home, and shuts everything else. `app/public.py`: the outside view, shown by `public.html`.
+- `app/glow.py`: how colorful sunset and sunrise may be. The numbers in `rate()` are judgment, not measured.
 - `app/newpassword.py`: sets a random password from the NAS. Never add a default one, since this code is public.
 - `app/login.py`: password, sessions and guess limits. Its page parts are `login.js` and the form in `public.html`.
 - `app/kit.py`: equipment library and rigs. `resolve()` turns a rig into the numbers the engine uses.

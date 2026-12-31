@@ -98,7 +98,7 @@ def night(lat, lon, elev, tz, day: date, step=STEP_MIN):
     lst = t.sidereal_time("mean", longitude=lon * u.deg).deg
     ra, dec = _precess(RA, DEC, t[0].jyear)
     alt, az = altaz(ra, dec, lst, lat)
-    return {"unix": unix, "lst": lst, "sun": sun.alt.deg, "moon_alt": moon.alt.deg, "moon_az": moon.az.deg,
+    return {"unix": unix, "lst": lst, "sun": sun.alt.deg, "sun_az": sun.az.deg, "moon_alt": moon.alt.deg, "moon_az": moon.az.deg,
             "phase": 180 - elong, "illum": (1 - np.cos(np.radians(elong))) / 2,
             "moon_ra": moon_c.ra.deg, "alt": alt, "az": az, "jyear": float(t[0].jyear), "step_h": step / 60}
 

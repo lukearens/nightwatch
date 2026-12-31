@@ -303,6 +303,22 @@ async function toggleFilter(id) {
   try { await api(`api/rig/${g.id}/filters`, 'PUT', { on }); compareCache = {}; await load(); } catch (e) { toast(e.message); }
   toggling = false; if (S.tab === 'tonight') { renderTonight(); $(`#ff [data-f="${id}"]`)?.focus({ preventScroll: true }); }
 }
+/* How colorful sunset and sunrise may be. The times show at once, and the ratings arrive a moment later. */
+const GLOW = { good: 'Good chance of color', fair: 'Some color possible', poor: 'Little color likely' };
+function glowHTML(d) {
+  if (d.ahead) return ''; const e = d.events, now = Date.now() / 1000, g = S.glow?.site === d.site.id && S.glow.day === d.day ? S.glow : null;
+  const got = g?.data || { sunset: e.sunset && now < e.sunset + 2400 ? { t: e.sunset } : null, sunrise: e.sunrise && now < e.sunrise + 1800 ? { t: e.sunrise } : null };
+  return ['sunset', 'sunrise'].filter(k => got[k]).map(k => { const x = got[k];
+    return `<div class="${x.rating || ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18.500h18M7 18.500a5 5 0 0 1 10 0M3.800 12.700l1.600 1M20.200 12.700l-1.600 1M12 ${k === 'sunset' ? '3v6.500M9.300 7 12 9.700 14.700 7' : '9.700V3.200M9.300 5.700 12 3l2.700 2.700'}"/></svg><p><b>${k === 'sunset' ? 'Sunset' : 'Sunrise'} ${clock(x.t)}</b>${x.rating ? `<strong>${GLOW[x.rating]}</strong><span>${esc(x.why)}</span>` : `<span>${g ? 'No color forecast right now' : 'Checking the clouds'}</span>`}</p></div>`; }).join('');
+}
+let glowing = '';
+async function loadGlow() {
+  const d = S.data, g = S.glow, key = d.site.id + d.day; if (d.ahead || glowing === key || (g && g.site === d.site.id && g.day === d.day && Date.now() - g.at < (g.ok ? 18e5 : 3e5))) return;
+  glowing = key; let data = null; try { data = await api(`api/glow?site=${encodeURIComponent(d.site.id)}`); } catch {}
+  if (glowing === key) glowing = '';
+  if (S.data.site.id !== d.site.id || S.data.day !== d.day) return;
+  S.glow = { site: d.site.id, day: d.day, at: Date.now(), data, ok: !!data && ['sunset', 'sunrise'].every(k => !data[k] || data[k].rating) }; const el = $('#glow'); if (el) el.innerHTML = glowHTML(S.data);
+}
 /* Choosing another night */
 const shift = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10), DAYS = 5 * 366;
 const dayName = day => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', ...(day.slice(0, 4) === S.data.tonight.slice(0, 4) ? {} : { year: 'numeric' }) });
@@ -331,7 +347,7 @@ function renderTonight() {
   view.innerHTML = `<div class="tonight"><section class="stage" aria-label="Sky tonight"><div class="dome"><canvas role="img" aria-label="Map of the sky overhead showing suggested targets. The same targets are in the list."></canvas></div><button id="fcard" hidden></button>
    <div class="clock"><button class="play" aria-label="Play the night">${PLAY}</button><time class="num"></time><div class="now"><div class="now-wx"></div><div class="cond num"></div></div></div><div class="timeline">${timeline(d)}</div></section>
    <section class="side"><div class="verdict">${dayBar(d)}<h1><i class="state ${d.verdict.status}"></i>${esc(d.verdict.title)}</h1><p>${esc(verdictText(d))}</p>
-   <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>${d.ahead ? 'Dark for' : 'Clear'}</dt><dd>${d.ahead ? H(e.dark_hours) : d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl>${e.polar_align ? `<p class="polar num"><b>Polar align from about ${clock(Math.round(e.polar_align / 300) * 300)}</b>${d.sequence.length ? `, then schedule ${esc(nick(d.targets.find(t => t.id === d.sequence[0].id)))} to start at <b>${clock(d.sequence[0].start)}</b>` : ', once the first stars are out'}.</p>` : ''}</div>
+   <dl class="facts num"><div><dt>Dark from</dt><dd>${hr(e.dark_start)}</dd></div><div><dt>Until</dt><dd>${hr(e.dark_end)}</dd></div><div><dt>Moon ${next}</dt><dd>${Math.round(e.illum * 100)}%</dd></div><div><dt>${d.ahead ? 'Dark for' : 'Clear'}</dt><dd>${d.ahead ? H(e.dark_hours) : d.verdict.clear_hours == null ? 'n/a' : H(d.verdict.clear_hours)}</dd></div></dl>${e.polar_align ? `<p class="polar num"><b>Polar align from about ${clock(Math.round(e.polar_align / 300) * 300)}</b>${d.sequence.length ? `, then schedule ${esc(nick(d.targets.find(t => t.id === d.sequence[0].id)))} to start at <b>${clock(d.sequence[0].start)}</b>` : ', once the first stars are out'}.</p>` : ''}<div class="glow num" id="glow">${glowHTML(d)}</div></div>
    <dl class="wx-sum num" aria-label="Weather while it is dark">${weatherSummary(d)}</dl>
    <div class="rest"><p class="turn" id="turn" hidden></p><div id="hero"></div><div class="filters">${d.gear.filters.length > 1 ? `<div class="fset ${d.gear.wheel ? '' : 'one'}" id="ff" role="group" aria-label="${d.gear.wheel ? 'Filters in the wheel' : 'Filter on the camera'}">${d.gear.filters.map(f => `<button data-f="${f.id}" aria-pressed="${f.on}"><i aria-hidden="true"></i>${esc(f.name)}</button>`).join('')}</div>` : ''}
    <select id="kind" aria-label="Kind of target">${[['', 'All kinds'], ['nebula', 'Nebulae'], ['galaxy', 'Galaxies'], ['cluster', 'Clusters'], ['dust', 'Dust'], ['wide', 'Milky Way']].map(([v, l]) => `<option value="${v}" ${S.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -339,7 +355,7 @@ function renderTonight() {
    <button class="btn ${S.mine ? 'on' : ''}" id="mine" aria-pressed="${S.mine}">My list</button><button class="btn ${S.gems ? 'on' : ''}" id="gems" aria-pressed="${S.gems}">Hidden gems</button><input type="search" id="q" placeholder="Search all ${d.targets.length}" value="${esc(S.q)}" aria-label="Search targets"></div>
    ${dotKey()}<p class="fnote" id="fnote"></p><div class="list" id="list"></div><button class="more" id="more"></button></div></section></div>`;
   S.dome = new Dome($('.dome canvas'), d, id => focusTarget(id, true), calm);
-  renderList(); wireDays();
+  renderList(); wireDays(); loadGlow();
   $('#scrub').addEventListener('input', ev => { play(false); setTime(+ev.target.value, true); });
   $('.play').onclick = () => play(!playing);
   $('.timeline').onclick = ev => {

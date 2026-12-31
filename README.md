@@ -77,6 +77,8 @@ Each hour shows total cloud, temperature, wind with an arrow for the way it blow
 
 Each bar under the hours covers the whole time a target is well placed. The bright part is when to shoot it in the suggested run. A star marks the prime target, the best pick of the night, which gets the main slot. Bars with no bright part are the next best targets for the same hours. Bars that overlap are stacked, and ones that do not share a row. Targets that would be tiny in your frame, under 8% of its width or height, are never suggested, so late hours can stay open when nothing bigger is up. They stay in the list with a low score, and you can still pick them yourself.
 
+Under the summary, Nightwatch guesses how colorful the coming sunset and sunrise will be. It looks for high or middle cloud to light up, little low cloud, and a gap in the cloud up to 200 miles out toward the Sun. It cannot see haze or smoke, so treat it as a hint to look outside.
+
 To plan another night, use the arrows or tap the date above the summary. The plan, scores and times are worked out for that night at the selected site, up to five years ahead. Weather is always left out, even when there is a forecast, so everything assumes a clear sky. **Shoot that night** saves a pick for that date.
 
 The list sorts by best score, rise time or set time. Rise and set are when a target clears and drops behind the selected site's horizon, which is its lowest useful height plus anything you traced under Horizon and city glow. Sorting by time leaves out targets scoring less than half of the best one.

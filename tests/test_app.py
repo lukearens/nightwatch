@@ -574,3 +574,36 @@ def test_wind_direction(client):
     row = lambda p, way: {"timepoint": p, "cloudcover": 1, "temp2m": 0, "rh2m": 5, "wind10m": {"speed": 2, "direction": way}}
     hours = weather.backup_hours({"init": "2026122312", "dataseries": [row(3, "NW"), row(6, "??"), row(9, "N"), row(12, "N")]})
     assert [h["dir"] for h in hours] == [315] * 3 + [None] * 3 + [0] * 3
+
+def test_sunset_color_rating():
+    from app import glow
+    r = lambda here, *out: glow.rate(here, out, "west"); clear, solid = (0, 0, 0), (100, 100, 100)
+    assert r((0, 10, 50), (0, 0, 40), clear, clear)["rating"] == "good"
+    assert r(clear, clear, clear, clear)["rating"] == "poor" and "Not much cloud" in r(clear, clear, clear, clear)["why"]
+    assert r((100, 0, 50), (0, 0, 40), clear, clear) ["rating"] == "poor" and "Low cloud" in r((100, 0, 50), (0, 0, 40), clear, clear)["why"]
+    far = r((0, 10, 50), (0, 0, 40), (90, 50, 0), solid); assert far["rating"] == "poor" and "to the west" in far["why"]       # looks perfect here, but the light never arrives
+    assert r(solid, solid, solid, solid)["rating"] == "poor" and .2 < r((0, 0, 100), (0, 0, 100), clear, clear)["score"] < r((0, 0, 50), (0, 0, 50), clear, clear)["score"]
+    lat, lon = glow.toward(43.5, -96.7, 270, 320); assert abs(lat - 43.5) < .2 and -100.8 < lon < -100.5 and glow.toward(0, 179.5, 90, 100)[1] < -179
+
+def test_sunset_is_timed_and_aimed():
+    from app import glow
+    day = date(2026, 12, 31); ev = e.events(e.site_night(HOME, day)); m = glow.moments(HOME, day, ev["sunset"] - 3600)
+    assert m["sunset"][0] == ev["sunset"] and 232 < m["sunset"][1] < 242 and m["sunrise"][0] == ev["sunrise"] and 118 < m["sunrise"][1] < 128
+    june = glow.moments(HOME, date(2027, 6, 21), 0); assert 298 < june["sunset"][1] < 310
+    assert glow.moments(HOME, day, ev["sunset"] + 3000)["sunset"] is None
+    last = e.events(e.site_night(HOME, date(2026, 12, 30)))["sunrise"]; assert glow.moments(HOME, day, last - 600)["sunrise"][0] == last        # after 7 am, before the Sun is up
+
+def test_sunset_forecast(client, monkeypatch):
+    from app import glow
+    seen, broken = [], []; start = int(datetime.now(timezone.utc).timestamp()) // 86400 * 86400 - 86400
+    class Net:
+        async def aclose(self): pass
+        async def get(self, url, params):
+            n = len(params["latitude"].split(",")); seen.append(n); t = [start + 3600 * i for i in range(96)]; req = httpx.Request("GET", url)
+            if broken: return httpx.Response(500, request=req)
+            return httpx.Response(200, request=req, json=[{"hourly": {"time": t, "cloud_cover_low": [0] * 96, "cloud_cover_mid": [0] * 96, "cloud_cover_high": [50 if i % 3 < 2 else 0] * 96}} for i in range(n)])
+    monkeypatch.setattr(main.app.state, "http", Net()); monkeypatch.setattr(glow, "_kept", {})
+    a = client.get("/api/glow").json(); up = [x for x in a.values() if x]; assert up and all(x["rating"] and x["why"] for x in up) and seen == [1 + 3 * len(up)]
+    assert client.get("/api/glow").json() == a and len(seen) == 1 and client.get("/api/glow?site=nope").status_code == 404
+    glow._kept.clear(); broken.append(1); b = client.get("/api/glow").json(); assert [x["t"] for x in b.values() if x] == [x["t"] for x in up] and all(x["rating"] is None for x in b.values() if x)
+    client.get("/api/glow"); assert len(seen) == 2       # a failure is not retried right away

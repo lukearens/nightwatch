@@ -11,7 +11,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
-from . import access, engine, kit, library, login, public, weather
+from . import access, engine, glow, kit, library, login, public, weather
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -289,6 +289,12 @@ async def tonight(site: Optional[str] = None, day: Optional[date] = None):
                       "moon": [round(float(x), 1) for x in ng["moon_alt"][::3]],
                       "moon_az": [round(float(x), 1) for x in ng["moon_az"][::3]]},
             "lst0": float(ng["lst"][0]), "t0": float(ng["unix"][0]), "sequence": seq, "alternates": alt, "targets": res}
+
+@app.get("/api/glow")
+async def sunset_color(site: Optional[str] = None):
+    """How colorful the coming sunset and sunrise may be."""
+    st = pick_site(load_settings(), site)
+    return await glow.forecast(st, engine.night_of(datetime.now(timezone.utc), st["tz"]), app.state.http)
 
 @app.get("/api/target/{tid}/months")
 async def target_months(tid: str, site: Optional[str] = None):
