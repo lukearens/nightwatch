@@ -71,7 +71,9 @@ Click a target in the sky, the list or the suggested run to focus it everywhere.
 
 The weather under the timeline lines up with it hour by hour. Click an hour to move the whole page to that time.
 
-Each hour shows cloud, temperature, wind with an arrow for the way it blows, and humidity. A drop or snowflake marks an hour when dew or frost is likely (air within 2.5 °C of its dew point), or possible if it is faint (within 5 °C).
+The strip above the hours shows cloud at three heights, high at the top and low at the bottom, brighter where there is more. High cloud is often thin haze, while low cloud usually blocks the sky. These heights come from the main forecast, since the other models only give a total.
+
+Each hour shows total cloud, temperature, wind with an arrow for the way it blows, and humidity. A drop or snowflake marks an hour when dew or frost is likely (air within 2.5 °C of its dew point), or possible if it is faint (within 5 °C).
 
 Each bar under the hours covers the whole time a target is well placed. The bright part is when to shoot it in the suggested run. A star marks the prime target, the best pick of the night, which gets the main slot. Bars with no bright part are the next best targets for the same hours. Bars that overlap are stacked, and ones that do not share a row. Targets that would be tiny in your frame, under 8% of its width or height, are never suggested, so late hours can stay open when nothing bigger is up. They stay in the list with a low score, and you can still pick them yourself.
 
